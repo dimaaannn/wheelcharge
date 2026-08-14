@@ -102,6 +102,9 @@ dotnet test WheelCharge.App.Tests -c Release
 | [release.md](docs/release.md) · [github-setup.md](docs/github-setup.md) | Порядок выпуска; где заводить ключи и секреты |
 | [archive/](docs/archive/) | Доки, сыгравшие свою роль, — с шапкой о том, чем были полезны |
 
+Правила работы в этом репозитории (как писать код, чем проверять, что нельзя коммитить) —
+[AGENTS.md](AGENTS.md).
+
 ## Лицензия
 
 [GPL-3.0](LICENSE) — та же, что у WheelTalk, решением владельца.
