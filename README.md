@@ -102,6 +102,7 @@ dotnet test WheelCharge.App.Tests -c Release
 | [REVERSE_NOTES.md](docs/REVERSE_NOTES.md) | Как протокол разбирался и чем это подтверждено |
 | [release.md](docs/release.md) · [github-setup.md](docs/github-setup.md) | Порядок выпуска; где заводить ключи и секреты |
 | [testing-on-device.md](docs/testing-on-device.md) | Как проверять на телефоне: стенд, команды, мера проверки |
+| [plan-power-safety.md](docs/plan-power-safety.md) | План: когда уставку писать под питанием, а когда обесточивать |
 | [archive/](docs/archive/) | Доки, сыгравшие свою роль, — с шапкой о том, чем были полезны |
 
 Что менялось по версиям — [CHANGELOG.md](CHANGELOG.md). Правила работы в этом репозитории
