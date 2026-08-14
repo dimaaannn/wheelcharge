@@ -105,6 +105,23 @@ public sealed class PowerHoldButton : FrameLayout
         if (_holding) CancelHold();
     }
 
+    /// <summary>Гаснет вместе с <c>Enabled</c> (план 1.1 §1.5): кнопка рисует себя сама
+    /// (<see cref="Surface"/>), поэтому её не чинит общий приём <c>ViewFactory.EnabledAwareButton</c>
+    /// — тот же приём здесь, отдельно. <see cref="View.Alpha"/> гасит уже нарисованное (заливку,
+    /// подпись), не залезая в <see cref="UpdateCaption"/>/<see cref="DoneBackground"/>/
+    /// <see cref="_actionSent"/>: обрыв связи гасит удержание раньше, через
+    /// <see cref="CancelIfHolding"/> (вызывающий обязан звать её первой, TZ §5), так что к моменту
+    /// <c>Enabled = false</c> кнопка уже в покое.</summary>
+    public override bool Enabled
+    {
+        get => base.Enabled;
+        set
+        {
+            base.Enabled = value;
+            Alpha = value ? 1f : ViewFactory.DisabledAlpha;
+        }
+    }
+
     public override bool OnTouchEvent(MotionEvent? e)
     {
         if (e is null || !Enabled || _powerOn is not { } on) return false;
