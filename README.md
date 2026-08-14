@@ -100,10 +100,11 @@ dotnet test WheelCharge.App.Tests -c Release
 | [WHEEL-PACKS.md](docs/WHEEL-PACKS.md) | Пакеты моноколёс: ряды банок, параллели, ёмкости |
 | [REVERSE_NOTES.md](docs/REVERSE_NOTES.md) | Как протокол разбирался и чем это подтверждено |
 | [release.md](docs/release.md) · [github-setup.md](docs/github-setup.md) | Порядок выпуска; где заводить ключи и секреты |
+| [testing-on-device.md](docs/testing-on-device.md) | Как проверять на телефоне: стенд, команды, мера проверки |
 | [archive/](docs/archive/) | Доки, сыгравшие свою роль, — с шапкой о том, чем были полезны |
 
-Правила работы в этом репозитории (как писать код, чем проверять, что нельзя коммитить) —
-[AGENTS.md](AGENTS.md).
+Что менялось по версиям — [CHANGELOG.md](CHANGELOG.md). Правила работы в этом репозитории
+(как писать код, чем проверять, что нельзя коммитить) — [AGENTS.md](AGENTS.md).
 
 ## Лицензия
 
