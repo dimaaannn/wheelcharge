@@ -23,6 +23,15 @@
 **Кода прокрутки не появляется вовсе** — а он появляется во всех остальных путях, и именно в нём
 живут чужие грабли.
 
+**Доразведка 14.08.2026: готовые средства.** Владелец спросил, нет ли под это готового
+инструмента. Есть: `fitsSystemWindows` применяет инсеты сам, и клавиатура в его наборе — при
+`adjustResize` в манифесте. Вывод от этого не меняется, но перестаёт быть догадкой: **путь B3 —
+не наша выдумка, а платформенное поведение `adjustResize`, снятое средствами AndroidX.** Менять
+слушатель на флаг не советую — размен двенадцати строк на четыре тихих риска, разбор в разделе
+«Готовые средства». Прочие кандидаты клавиатуру не берут вовсе: `enableEdgeToEdge` — только бары,
+готовых «клавиатурных» поведений нет ни в Material, ни в платформе, живых библиотек-помощников не
+осталось.
+
 ---
 
 ## Корень: почему клавиатура ложится поверх поля
@@ -95,6 +104,149 @@
 который Google советует смотреть: `imePadding()` там **сжимает** контейнер и потребляет инсет, а
 поле само просится в видимую часть; в документации отдельно предупреждают не подменять это
 внутренним отступом списка — «иначе IME может скрыть `TextField`». Принцип один, API разные.
+
+---
+
+## Готовые средства: что проверено
+
+Владелец 14.08.2026: «не верю, что под это нет готового инструмента; если есть — грех не
+использовать». Проверено по исходнику платформы, документации и трекерам. **Инструмент есть —
+платформенный `fitsSystemWindows`**: он применяет инсеты сам, клавиатуру берёт, слушателя не
+требует. Но у нас он не дешевле пути B3 — он меняет десяток строк на четыре молчаливых риска.
+Короткий ответ — в таблице, разбор по кандидатам ниже.
+
+| Кандидат | Берёт ли клавиатуру | Цена у нас | Годится |
+|---|---|---|---|
+| **`fitsSystemWindows`** | **Да** — но лишь при `adjustResize` в манифесте | −12 строк слушателя; обёртка и `adjustResize` нужны всё равно | Технически да, по совокупности рисков — **нет** |
+| `WindowCompat.enableEdgeToEdge` | Нет, вовсе | 0 — уже в нашем `Xamarin.AndroidX.Core` 1.19.0.1 | К задаче — нет. Отдельно — кандидат на замену трёх строк `EdgeToEdge.cs` |
+| `EdgeToEdge.enable` из `Xamarin.AndroidX.Activity` | Нет | Новая зависимость **и** смена базового класса активностей на `ComponentActivity` | Нет |
+| Material `CoordinatorLayout`/`Behavior` | Готового поведения нет | Новая зависимость | Нет |
+| `WindowInsetsAnimationCompat.Callback` | Механизм — да, поведение — нет | 0, уже есть | Только ради плавности (путь B4) |
+| MotionLayout + анимация инсетов | Да, сценой в XML | ConstraintLayout + XML-сцены | Нет: экраны собираются кодом |
+| `windowOptOutEdgeToEdgeEnforcement` | Да — возвратом старого мира | Одна строка | Нет: убивает наш же полный экран и живёт лишь до Android 16 |
+| Живые библиотеки-помощники | — | — | Таких нет: Insetter заархивирован, замены никто не завёл |
+
+### 1. `fitsSystemWindows` — тот самый инструмент, и вот его цена
+
+**Что делает.** Флаг меняет поведение `View.onApplyWindowInsets` по умолчанию: вид **ставит себе
+паддинг** по «системным оконным инсетам» и **потребляет** их — вниз по дереву не уйдёт ничего.
+Собственный паддинг вида при этом не складывается, а **затирается**; наш `EdgeToEdge`, наоборот,
+прибавляет инсет к исходному паддингу корня.
+
+**Клавиатура в его набор попадает.** Это главное, что стоило проверить, и ответ утвердительный —
+`InsetsState.calculateInsets` в AOSP собирает «компат»-набор так:
+
+```java
+@InsetsType int compatInsetsTypes = systemBars() | displayCutout();
+if (softInputAdjustMode == SOFT_INPUT_ADJUST_RESIZE) {
+    compatInsetsTypes |= ime();
+}
+```
+
+То есть набор `fitsSystemWindows` — это ровно наша маска `SystemBars | DisplayCutout` **плюс
+клавиатура, и плюс она только при `adjustResize` в манифесте**. По умолчанию у активности
+`ADJUST_UNSPECIFIED`, клавиатуры в наборе нет — отсюда половина жалоб в сети «`fitsSystemWindows`
+не видит клавиатуру»: манифест не трогали. Строка `adjustResize` (шаг 3) нужна обоим путям, и
+здесь видно, за что именно она платит.
+
+**С `SetDecorFitsSystemWindows(false)` уживается.** Тот вызов снимает лишь штатный применятель
+инсетов у декора (`sDefaultContentInsetsApplier`) — он и переставал добавлять отступ корневым
+видам. Механизм `fitsSystemWindows` в наших собственных видах он не отключает: набор инсетов
+считается раньше и от него не зависит.
+*Побочно замечено, к задаче не относится: `Window.setDecorFitsSystemWindows` объявлен «deprecated
+and disabled» для приложений с targetSdk 35+. Мы целимся в 36 — значит, на Android 15+ наш вызов
+уже ничего не делает, и держится всё на том, что edge-to-edge там принудителен и без него.*
+
+**«Паддинг или сжатие» — вопрос поставлен неточно.** Он ставит паддинг, но приговором это не
+является: паддинг на **контейнере** уменьшает доступную высоту ребёнка `MatchParent`, то есть
+сжимает `ScrollView` внутри. Именно так система и делала `adjustResize` всю жизнь — паддингом
+корневых видов. Спор «паддинг против сжатия» — это спор о том, **какому виду** достаётся паддинг,
+а не о механизме; раздел «почему паддинг — половина пути» и капкан 1 остаются в силе слово в слово
+и для этого кандидата.
+
+**Годится ли.** Технически — целиком: убрать `Listener` из `EdgeToEdge`, поставить
+`root.FitsSystemWindows = true`; обёртка (шаг 2) и `adjustResize` (шаг 3) нужны всё равно. Итог —
+минус класс `Listener`, около двенадцати строк. Цена размена:
+
+1. **Всё или ничего.** Набор фиксирован платформой: выбрать «только клавиатуру» нельзя,
+   отказаться от нижнего инсета — тоже. Сегодня набор совпадает с нашей маской, при первом
+   отступлении слушатель возвращается.
+2. **На одном виде с нашим слушателем не живёт.** `dispatchApplyWindowInsets` при наличии
+   слушателя не зовёт `onApplyWindowInsets` вовсе — флаг молча игнорируется. А поставить флаг на
+   внутренний контейнер под нашим слушателем — получить **двойной отступ**: слушатель инсеты не
+   потребляет, контейнер применит бары второй раз. Это ровно болезнь Material с
+   `BottomNavigationView` (issue #493), а на экране она выглядит как «поле подскочило слишком
+   высоко».
+3. **Платформа, а не AndroidX.** Бэкпорта `ime()` здесь нет: на Android 9/10 берётся то, что даст
+   система. Нынешний путь там опирается на приближение AndroidX, написанное ровно ради этих
+   версий.
+4. **Молча затирает свой паддинг.** Сегодня у корней экранов его нет — но это свойство
+   сегодняшней вёрстки, а не правило.
+
+**Вывод по кандидату: средство настоящее и делает всю работу, но у нас это не выигрыш, а размен
+двенадцати строк на четыре тихих риска — при том что обёртка и манифест никуда не деваются.**
+Слушатель оставить. Главная польза проверки не в экономии: путь B3 оказался не выдумкой, а
+платформенным поведением `adjustResize`, повторённым средствами AndroidX.
+
+### 2. Помощник полного экрана: `enableEdgeToEdge`
+
+Под одним именем — две вещи. `EdgeToEdge.enable(ComponentActivity)` из `androidx.activity` —
+расширение над `ComponentActivity`, а наши активности наследуют голый `Android.App.Activity`: это
+не только новая зависимость, но и смена базового класса всех экранов.
+`WindowCompat.enableEdgeToEdge(Window)` из самого Core — то же самое без этих условий, и **он у
+нас уже есть**: имя присутствует в сборке `Xamarin.AndroidX.Core` 1.19.0.1 и отсутствует в
+1.16.0.3 (проверено по кэшу NuGet). Заводить `Xamarin.AndroidX.Activity` не нужно ни в каком
+случае.
+
+Что делает: прозрачные системные бары, полупрозрачная подложка под трёхкнопочной навигацией, цвет
+значков баров по светлой/тёмной теме, совместимость назад. То есть первые три строки нашего
+`EdgeToEdge.Apply`, аккуратнее и с оглядкой на будущие версии.
+
+**Клавиатуру не берёт вовсе** — документация говорит об этом прямо: после него инсеты на
+приложении, для IME нужны `adjustResize` и слушатель с `Type.ime()`. К нашей задаче — **не
+годится**.
+
+Отдельной работой он интересен: наш `SetDecorFitsSystemWindows(false)` на Android 15+ уже no-op
+(см. выше), а `enableEdgeToEdge` — поддерживаемая замена ценой нуля зависимостей. С оговоркой: он
+назначает цвет значков баров по теме устройства, а у нас решено «значки всегда светлые» —
+переопределять придётся после вызова. Это замечание рядом с задачей, а не часть её.
+
+### 3. Всё остальное готовое
+
+- **`WindowInsetsAnimationCompat.Callback`** — готовый **механизм** слежения (кадры анимации,
+  `onProgress`, `DISPATCH_MODE_STOP`), но не готовое **поведение**: тело колбэка с трансляцией
+  пишем мы. Это путь B4 и только он.
+- **Material `CoordinatorLayout` / `Behavior`** — готовых «клавиатурных» поведений в библиотеке
+  нет. Те, что есть (`AppBarLayout`, `BottomNavigationView`), сами известны двойным инсетом при
+  IME и потреблением инсетов у соседей (issues #493, #1310, #2120). Тянуть Material ради этой
+  задачи — минус, не плюс.
+- **`androidx.core.view.insets.ProtectionLayout`** (в Core) — готовый контейнер, но про защиту
+  системных баров (подложка и градиент под ними), не про клавиатуру.
+- **MotionLayout + анимация инсетов** (рецепт Livefront) — готовая связка для плавного перехода
+  под клавиатуру, но требует ConstraintLayout/MotionLayout и **сцены в XML**, а наши экраны
+  собираются кодом. Не наш случай.
+- **`android:windowOptOutEdgeToEdgeEnforcement`** — платформенная кнопка отказа от принудительного
+  edge-to-edge: вернула бы штатный `adjustResize` целиком. Отвергнута трижды: отменяет наш же
+  полноэкранный вид (владелец просил обратное), действует только при targetSdk 35, а для
+  приложений с targetSdk 36 на Android 16 «deprecated and disabled».
+- **`SoftwareKeyboardControllerCompat`** (в Core) — показать и спрятать клавиатуру; про место под
+  ней не знает.
+- **Живых библиотек-помощников нет.** Insetter заархивирован 30.09.2024, замены никто не завёл, и
+  это объяснимо: после переезда всего API в `androidx.core` помогать стало нечему.
+
+### 4. Что в Compose сделано за разработчика — и есть ли это у нас
+
+Смотрел не ради переезда, а ради мерки: что там даётся даром.
+
+| Compose | Что делает | Эквивалент во `View`-мире |
+|---|---|---|
+| `Modifier.imePadding()` | Сжимает контейнер на высоту клавиатуры и потребляет инсет | Наш слушатель с обёрткой; он же `fitsSystemWindows` |
+| `Modifier.safeDrawingPadding()` | Все инсеты разом, одной строкой | `fitsSystemWindows` (набор чуть иной) |
+| `BasicTextField` сам просится в видимую часть | Поле в фокусе доскроллено без нашего участия | **Есть с рождения**: `ScrollView.requestChildRectangleOnScreen` |
+| `Modifier.imeNestedScroll()` | Прокруткой убрать и вернуть клавиатуру | **Эквивалента нет** |
+
+Из трёх подарков Compose два у нас уже есть, причём второй — тот самый, ради которого затевается
+сжатие. Не хватает лишь `imeNestedScroll`, а его никто и не просил.
 
 ---
 
@@ -210,4 +362,13 @@
 - [ScrollView.java, AOSP](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/master/core/java/android/widget/ScrollView.java) — `onSizeChanged`, `scrollToDescendant`, `computeScrollDeltaToGetChildRectOnScreen` (видимая полоса считается по `getHeight()`, без паддинга)
 - [SOFT_INPUT_ADJUST_RESIZE deprecated in API30, AnkiDroid #7110](https://github.com/ankidroid/Anki-Android/issues/7110) — цитата замены из документации платформы и разбор чужими руками
 - [Full screen + translucent + ScrollView + adjustResize](https://stengale.medium.com/problem-solved-3-android-full-screen-view-translucent-scrollview-adjustresize-keyboard-b0547c7ced32) — практик о том, что при полноэкранных флагах `adjustResize`/`adjustPan` перестают действовать
-- [Display content edge-to-edge in views](https://developer.android.com/develop/ui/views/layout/edge-to-edge) — базовый рецепт, которым уже живёт `EdgeToEdge.cs`
+- [Display content edge-to-edge in views](https://developer.android.com/develop/ui/views/layout/edge-to-edge) — базовый рецепт, которым уже живёт `EdgeToEdge.cs`; там же `WindowCompat.enableEdgeToEdge(window)` и перечень того, что он делает сам
+
+Доразведка о готовых средствах (14.08.2026):
+
+- [InsetsState.java, AOSP](https://raw.githubusercontent.com/aosp-mirror/platform_frameworks_base/master/core/java/android/view/InsetsState.java) — `calculateInsets`: «компат»-набор `systemBars() | displayCutout()`, к которому `ime()` добавляется только при `SOFT_INPUT_ADJUST_RESIZE`. Это и есть набор `fitsSystemWindows`
+- [Why would I want to fitsSystemWindows?](https://medium.com/androiddevelopers/why-would-i-want-to-fitssystemwindows-4e26d9ce1eec) (Chris Banes) — флаг ставит паддинг и потребляет инсеты, применяется в глубину, **затирает свой паддинг вида**
+- [Behavior changes: Apps targeting Android 15](https://developer.android.com/about/versions/15/behavior-changes-15) — `Window#setDecorFitsSystemWindows` в списке «deprecated and disabled» для targetSdk 35+
+- [Behavior changes: Apps targeting Android 16](https://developer.android.com/about/versions/16/behavior-changes-16) — `windowOptOutEdgeToEdgeEnforcement` отключён для targetSdk 36; отказаться от edge-to-edge нельзя
+- [Material Components, issue #493](https://github.com/material-components/material-components-android/issues/493) — двойной нижний отступ, когда инсеты применяются дважды при поднятой клавиатуре (та же поломка ждёт `fitsSystemWindows` под непотребляющим слушателем); рядом [#1310](https://github.com/material-components/material-components-android/issues/1310) и [#2120](https://github.com/material-components/material-components-android/issues/2120) — потребление инсетов у соседей в `CoordinatorLayout`
+- [Advanced Android Edge-to-Edge: Keyboard Transitions with MotionLayout](https://livefront.com/writing/advanced-android-edge-to-edge-part-1-keyboard-transitions-with-motionlayout/) (Livefront) — готовая связка «анимация инсетов + сцена MotionLayout», требующая XML-разметки
