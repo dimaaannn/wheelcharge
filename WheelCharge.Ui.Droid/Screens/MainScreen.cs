@@ -85,8 +85,8 @@ public sealed class MainScreen
     private TextView _tileMainsCurrent = null!;
     private TextView _tileFrequency = null!;
 
-    // ---- блок 7 — статус последней записи (одна строка на весь экран, а не по полю) ----
-    private TextView _writeStatus = null!;
+    // ---- полоса сообщений — накладка под шапкой связи, не элемент разметки (план 1.1 §2.1) ----
+    private MessageBar _messageBar = null!;
 
     // ---- блок 9 — кнопка питания ----
     private PowerHoldButton _powerButton = null!;
@@ -317,17 +317,17 @@ public sealed class MainScreen
 
     private void OnPowerHoldCompleted() => _ = ExecuteOutputAsync(true);
     private void OnPowerTapTriggered() => _ = ExecuteOutputAsync(false);
-    private void OnPowerHoldCancelled() => WriteFeedback.ShowHoldCancelled(_writeStatus);
+    private void OnPowerHoldCancelled() => WriteFeedback.ShowHoldCancelled(_messageBar);
 
     private async Task ExecuteOutputAsync(bool turnOn)
     {
         if (_outputPending) return;
         _outputPending = true;
-        WriteFeedback.ShowPending(_writeStatus, turnOn ? "включение питания…" : "отключение питания…");
+        WriteFeedback.ShowPending(_messageBar, turnOn ? "включение питания…" : "отключение питания…");
         try
         {
             var outcome = await WriteFeedback.ExecuteAsync(ct => _session.SetOutputAsync(turnOn, ct), CancellationToken.None, WriteTimeout);
-            WriteFeedback.ShowOutputOutcome(_writeStatus, outcome, turnOn);
+            WriteFeedback.ShowOutputOutcome(_messageBar, outcome, turnOn);
         }
         finally
         {
@@ -392,7 +392,7 @@ public sealed class MainScreen
         if (!float.TryParse(voltageInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float voltage) ||
             !float.TryParse(currentInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float current))
         {
-            WriteFeedback.ShowInputError(_writeStatus);
+            WriteFeedback.ShowInputError(_messageBar);
             return;
         }
 
@@ -404,7 +404,7 @@ public sealed class MainScreen
         bool willCutPower = writeVoltage && PowerSafety.MustPowerOffBeforeVoltage(
             voltage, voltageWas, _session.LastValues?.OutputOn);
 
-        WriteFeedback.ShowPending(_writeStatus, willCutPower ? "уставки: запись, питание гаснет…" : "уставки: запись…");
+        WriteFeedback.ShowPending(_messageBar, willCutPower ? "уставки: запись, питание гаснет…" : "уставки: запись…");
 
         var results = new List<(string Name, WriteOutcome Outcome)>();
         if (writeVoltage)
@@ -420,12 +420,11 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizeSetpoints(results);
         bool allOk = results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        bool anyRejected = results.Any(r => r.Outcome == WriteOutcome.Rejected);
         // Питание гасится по одному предсказанию (willCutPower, до всякого обмена с прибором) —
         // запись напряжения теперь всегда доходит до прибора (ChargerSession больше не обрывает
         // её сама), поэтому «погасили» и «прибор отверг» не спорят: обе части могут быть правдой
         // разом, и фраза говорит обе.
-        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk, anyRejected);
+        WriteFeedback.ShowSummary(_messageBar, willCutPower ? text + " · питание отключено" : text, allOk);
     }
 
     // ------------------------------------------------------------- быстрые наборы (TZ §8)
@@ -576,7 +575,7 @@ public sealed class MainScreen
         bool willCutPower = preset.Voltage is { } wanted && PowerSafety.MustPowerOffBeforeVoltage(
             wanted, ConfigValue.TryRead(ConfigFields.OutputVoltage, _session.LastConfig), _session.LastValues?.OutputOn);
 
-        WriteFeedback.ShowPending(_writeStatus, willCutPower ? "применение набора, питание гаснет…" : "применение набора…");
+        WriteFeedback.ShowPending(_messageBar, willCutPower ? "применение набора, питание гаснет…" : "применение набора…");
 
         var results = new List<(string Name, WriteOutcome Outcome)>();
         foreach (var setpoint in preset.Setpoints)
@@ -599,13 +598,12 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizePreset(preset.Name, results);
         bool allOk = results.Count > 0 && results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        bool anyRejected = results.Any(r => r.Outcome == WriteOutcome.Rejected);
         // Про обесточивание говорим тогда, когда оно случилось: человек ушёл от прибора с мыслью
         // «набор применён», а прибор стоит выключенным — узнать об этом он должен здесь, а не по
         // остывшему колесу. Сменили один ток — прибор работает, и пугать нечем. «Погасили» и
         // «прибор отверг» не спорят: запись напряжения доходит до прибора всегда, значит обе
         // части могут быть правдой разом — фраза говорит обе.
-        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk, anyRejected);
+        WriteFeedback.ShowSummary(_messageBar, willCutPower ? text + " · питание отключено" : text, allOk);
     }
 
     private void ShowPresetEditorDialog(Preset? existing)
@@ -774,7 +772,8 @@ public sealed class MainScreen
         // ---- подключено (или подключали и связь потеряна — TZ §10) ----
         _connectedPanel = ViewFactory.Column(_activity);
 
-        _connectedPanel.AddView(BuildHeader());
+        var header = BuildHeader();
+        _connectedPanel.AddView(header);
 
         // Наборы — сеткой по два в ряд, а не прокручиваемой лентой (владелец 14.08.2026:
         // «кнопки опять кривые»). Прокрутка резала последнюю кнопку кромкой экрана, и ровный
@@ -804,22 +803,9 @@ public sealed class MainScreen
         };
         scroll.AddView(content);
 
-        // Строка ответа прибора прибита к низу ВМЕСТЕ с кнопкой, а не живёт в прокрутке. Раньше
-        // она стояла под плитками, и на длинном экране её было не видно без прокрутки: человек
-        // нажимал набор, ответ приходил за кадром, и выглядело это как «кнопка не работает»
-        // (владелец 14.08.2026 — именно так и выглядело). Ответ обязан быть там же, где палец.
-        _writeStatus = ViewFactory.Label(_activity, "", 11);
-        // Строка всегда на месте и всегда одной высоты — меняется только текст. Появляющаяся и
-        // исчезающая строка двигала нижнюю полку, экран под ней прыгал, и прочесть сообщение
-        // было некогда (владелец 14.08.2026: «мелькание»). Пустая строка занимает свою полосу и
-        // ничего не двигает.
-        _writeStatus.SetSingleLine(false);
-        _writeStatus.SetMinLines(1);
-
         var bottom = new LinearLayout(_activity) { Orientation = Orientation.Vertical };
         bottom.LayoutParameters = new FrameLayout.LayoutParams(
             ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom);
-        bottom.AddView(_writeStatus);
 
         var pinned = BuildPowerButton();
         pinned.LayoutParameters = new LinearLayout.LayoutParams(
@@ -830,13 +816,30 @@ public sealed class MainScreen
         root.AddView(scroll);
         root.AddView(bottom);
 
+        // Полоса сообщений — накладка НАД содержимым, добавлена в root последней (план 1.1 §2.1):
+        // урок WheelTalk назван предостережением — элемент в разметке сжимал экран под собой при
+        // появлении, у нас та же беда раньше жила здесь в нижнем варианте. Живёт под шапкой связи —
+        // отступ меряется РЕАЛЬНЫМ положением шапки на экране (не паддингом самой полосы: тот
+        // красится её фоном и раздувает на весь инсет — тот же капкан).
+        _messageBar = new MessageBar(_activity)
+        {
+            LayoutParameters = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Top),
+        };
+        header.LayoutChange += (_, _) =>
+        {
+            var headerPos = new int[2];
+            header.GetLocationInWindow(headerPos);
+            var rootPos = new int[2];
+            root.GetLocationInWindow(rootPos);
+            _messageBar.TopOffset = headerPos[1] + header.Height - rootPos[1];
+        };
+        root.AddView(_messageBar);
+
         // Запас снизу считается ОТ САМОЙ КНОПКИ, а не числом «примерно с кнопку»: высота у неё
         // задана в dp, но полей и инсетов вокруг она не знает, а разойтись им ничего не мешает.
         // Без запаса последняя карточка навсегда остаётся наполовину под кнопкой — прокрутка
         // доходит до конца, а конца не видно.
-        // Запас считается от всей нижней полки: появилась строка ответа — запас вырос, ушла —
-        // уменьшился. Иначе строка накрывала бы последнюю карточку ровно в тот миг, когда её
-        // читают.
         bottom.LayoutChange += (_, e) =>
         {
             int need = bottom.Height + (int)ViewFactory.Dp(_activity, 8);

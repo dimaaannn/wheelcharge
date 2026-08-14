@@ -64,4 +64,16 @@ public static class ThemeColors
     /// <summary>Кривая тока графика зарядки (TZ-main-screen.md §2/§7) — тот же синий, что подпись
     /// текущей уставки в кнопках §9.</summary>
     public static Color ChartCurrent(Context ctx) => IsDark(ctx) ? Color.Rgb(0x56, 0xB4, 0xE9) : Color.Rgb(0x00, 0x72, 0xB2);
+
+    /// <summary>Фон полосы сообщений (план 1.1 §2.1) — отказ прибора: заливка, не приглушённый
+    /// текст, поэтому свой набор ролей, а не переиспользование <see cref="Warn"/>. Самая заметная
+    /// из трёх и единственная не гаснущая по таймеру — уходит только по нажатию на полосу.</summary>
+    public static Color MessageError(Context ctx) => IsDark(ctx) ? Color.Rgb(0xC6, 0x28, 0x28) : Color.Rgb(0xB0, 0x20, 0x20);
+
+    /// <summary>Фон полосы сообщений — успешная запись (план 1.1 §2.1).</summary>
+    public static Color MessageSuccess(Context ctx) => IsDark(ctx) ? Color.Rgb(0x2E, 0x7D, 0x32) : Color.Rgb(0x1B, 0x5E, 0x20);
+
+    /// <summary>Фон полосы сообщений — нейтральные сведения: «записываю…», отменённое удержание
+    /// кнопки питания (план 1.1 §2.1).</summary>
+    public static Color MessageInfo(Context ctx) => IsDark(ctx) ? Color.Rgb(0x42, 0x42, 0x42) : Color.Rgb(0x5A, 0x5A, 0x5A);
 }

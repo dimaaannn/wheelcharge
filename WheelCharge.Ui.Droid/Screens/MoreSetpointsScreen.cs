@@ -171,6 +171,7 @@ public sealed class MoreSetpointsScreen
             WriteFeedback.ShowPending(status);
             var outcome = await WriteFeedback.ExecuteAsync(ct => write(value, ct), CancellationToken.None, WriteTimeout);
             WriteFeedback.Show(status, outcome);
+            WriteFeedback.FlashButton(button, outcome);
         };
 
         _populators.Add(config => input.Text = (ConfigValue.TryRead(field, config) ?? 0f).ToString("0.00", CultureInfo.InvariantCulture));
@@ -235,6 +236,7 @@ public sealed class MoreSetpointsScreen
             WriteFeedback.ShowPending(status);
             var outcome = await WriteFeedback.ExecuteAsync(ct => write(text, ct), CancellationToken.None, WriteTimeout);
             WriteFeedback.Show(status, outcome);
+            WriteFeedback.FlashButton(button, outcome);
         };
 
         _populators.Add(config =>
