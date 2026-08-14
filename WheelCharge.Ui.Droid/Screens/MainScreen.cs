@@ -33,6 +33,10 @@ public sealed class MainScreen
     private static readonly TimeSpan WriteTimeout = HwscSession.DefaultTimeout + HwscSession.DefaultTimeout + TimeSpan.FromSeconds(2);
 
     private readonly Activity _activity;
+
+    /// <summary>Хозяин окон экрана: диалог переживает свой экран, если его никто не держит
+    /// (AGENTS.md, «у окна есть хозяин»). Один на экран — одновременно открыто не больше одного.</summary>
+    private readonly OwnedWindow _windows = new();
     private readonly ChargerSession _session;
     private readonly IScreenHost _host;
 
@@ -120,6 +124,12 @@ public sealed class MainScreen
     /// <summary>Экран скрылся — <c>OnStop</c>. Опрос глохнет, связь не рвётся: это разные вещи.</summary>
     public void Detach()
     {
+        // Окна уходят вместе с экраном. Закрываем в OnStop, а не в OnDestroy: сюда приходят все
+        // случаи смерти экрана (поворот, смена темы, уход в другое приложение), и ни одно окно не
+        // остаётся висеть на окне активности. Цена — открытый диалог не переживает сворачивания
+        // приложения; она честнее, чем утечка разметки за брошенным окном.
+        _windows.Close();
+
         _session.LeaveForeground();
         _session.ConnectionChanged -= OnConnectionChanged;
         _session.ConfigUpdated -= OnConfigUpdated;
@@ -384,12 +394,11 @@ public sealed class MainScreen
         }
         _session.ConfigUpdated += OnConfigUpdatedWhileOpen;
 
-        var dialog = new AlertDialog.Builder(_activity)!
+        var dialog = _windows.Show(new AlertDialog.Builder(_activity)!
             .SetTitle("Уставки зарядки")!
             .SetView(container)!
             .SetNegativeButton("Отмена", (EventHandler<DialogClickEventArgs>)null!)!
-            .SetPositiveButton("Записать", (_, _) => OnBothSetpointsConfirmed(voltageInput, currentInput, voltageNow, currentNow))!
-            .Show();
+            .SetPositiveButton("Записать", (_, _) => OnBothSetpointsConfirmed(voltageInput, currentInput, voltageNow, currentNow))!);
         dialog!.DismissEvent += (_, _) => _session.ConfigUpdated -= OnConfigUpdatedWhileOpen;
     }
 
@@ -679,7 +688,7 @@ public sealed class MainScreen
             .SetPositiveButton("Сохранить", (_, _) => SavePreset(existing, nameInput.Text, voltageInput.Text, currentInput.Text))!;
         if (existing is not null)
             builder.SetNeutralButton("Удалить", (_, _) => DeletePreset(existing));
-        builder.Show();
+        _windows.Show(builder);
     }
 
     /// <summary>Подпись над полем ввода диалога — постоянная, в отличие от <c>Hint</c>: тот
@@ -732,7 +741,7 @@ public sealed class MainScreen
         // «Новый набор» — единственное, чего долгим тапом не сделать: тапать не по чему, пока
         // набора нет. Правка и удаление живут долгим тапом по самому набору.
         string[] items = ["Настройки прибора", "Показания прибора", "Журнал обмена", "Новый набор", "Поиск устройств", "Отключиться"];
-        new AlertDialog.Builder(_activity)!
+        _windows.Show(new AlertDialog.Builder(_activity)!
             .SetItems(items, (_, e) =>
             {
                 switch (e.Which)
@@ -746,8 +755,7 @@ public sealed class MainScreen
                     case 4: _host.OpenConnection(); break;
                     default: OnDisconnectClicked(); break;
                 }
-            })!
-            .Show();
+            })!);
     }
 
     private void OnDisconnectClicked()
