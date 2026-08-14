@@ -122,7 +122,7 @@ public sealed class MoreSetpointsScreen
     private void RefreshConnectionState()
     {
         bool connected = _session.IsConnected;
-        _connectionHeader.Text = connected ? $"● GULI Charger — {_session.DeviceAddress}" : "○ связь потеряна";
+        _connectionHeader.Text = _session.ConnectionHeaderText;
 
         // §4: все элементы записи блокируются при обрыве — поля ввода и кнопки разом.
         foreach (var control in _writeControls) control.Enabled = connected;

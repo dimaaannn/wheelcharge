@@ -185,7 +185,7 @@ public sealed class MainScreen
         var config = _session.LastConfig;
         var values = _session.LastValues;
 
-        RenderHeader(config, fresh);
+        RenderHeader(fresh);
         RenderPowerCard(config, values, fresh);
         RenderGraph(config);
         RenderTiles(values, fresh);
@@ -194,14 +194,9 @@ public sealed class MainScreen
         RefreshPresetMatchMarks(config);
     }
 
-    private void RenderHeader(HwscConfig? config, bool fresh)
+    private void RenderHeader(bool fresh)
     {
-        // Порядок отката имени (TZ §3): BleName из CONFIG → имя со скана → литерал.
-        string? bleName = config is null ? null : config.S20.Trim();
-        string name = !string.IsNullOrEmpty(bleName) ? bleName!
-            : !string.IsNullOrWhiteSpace(_session.DeviceName) ? _session.DeviceName!
-            : "GULI Charger";
-        _headerName.Text = name;
+        _headerName.Text = _session.DisplayName;
 
         string mac = _session.DeviceAddress?.ToUpperInvariant() ?? "—";
         string state = fresh ? "подключено" : "связь потеряна";
@@ -738,7 +733,7 @@ public sealed class MainScreen
 
         var namesColumn = ViewFactory.Column(_activity);
         namesColumn.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
-        _headerName = ViewFactory.Label(_activity, "GULI Charger", 14);
+        _headerName = ViewFactory.Label(_activity, "…", 14);
         namesColumn.AddView(_headerName);
         _headerMacState = new TextView(_activity) { Text = "—", TextSize = 10.5f };
         _headerMacState.SetSingleLine(true);

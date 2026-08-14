@@ -80,8 +80,7 @@ public sealed class ReadingsScreen
     private void OnConnectionChanged() => _activity.RunOnUiThread(RefreshConnectionState);
     private void OnValuesUpdated(HwscValues values) => _activity.RunOnUiThread(() => Render(values));
 
-    private void RefreshConnectionState() =>
-        _connectionHeader.Text = _session.IsConnected ? $"● GULI Charger — {_session.DeviceAddress}" : "○ связь потеряна";
+    private void RefreshConnectionState() => _connectionHeader.Text = _session.ConnectionHeaderText;
 
     private void Render(HwscValues values)
     {

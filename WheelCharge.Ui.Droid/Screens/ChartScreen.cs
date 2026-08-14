@@ -73,8 +73,7 @@ public sealed class ChartScreen
     private void OnConfigUpdated(HwscConfig _) => _activity.RunOnUiThread(Render);
     private void OnValuesUpdated(HwscValues _) => _activity.RunOnUiThread(Render);
 
-    private void RefreshConnectionState() =>
-        _connectionHeader.Text = _session.IsConnected ? $"● GULI Charger — {_session.DeviceAddress}" : "○ связь потеряна";
+    private void RefreshConnectionState() => _connectionHeader.Text = _session.ConnectionHeaderText;
 
     private void Render()
     {

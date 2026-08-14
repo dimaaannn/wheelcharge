@@ -61,7 +61,9 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     /// разницу между этими двумя случаями знает экран, не сессия.</summary>
     public bool IsConnected => _device is not null;
 
-    /// <summary>Адрес прибора — для шапки экрана. У стенда — выдуманный, того же вида.</summary>
+    /// <summary>Адрес прибора — для шапки экрана. У стенда — выдуманный, того же вида. Переживает
+    /// обрыв связи (см. <see cref="Detach"/>): адрес не перестаёт быть известным оттого, что связь
+    /// упала, а по нему человек понимает, к какому прибору пытались подключиться.</summary>
     public string? DeviceAddress { get; private set; }
 
     /// <summary>Имя, показанное при поиске — второе звено отката для шапки (TZ §3), когда в CONFIG
@@ -72,6 +74,33 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     /// что-то сразу, не дожидаясь следующего тика опроса.</summary>
     public HwscConfig? LastConfig { get; private set; }
     public HwscValues? LastValues { get; private set; }
+
+    /// <summary>Имя прибора для шапки (TZ §3): <c>BleName</c> из CONFIG → имя со скана → честное
+    /// «прибор», когда не пришло ни то ни другое. Один расчёт на все экраны — раньше каждый считал
+    /// сам, и полноэкранный график звал прибор литералом «GULI Charger», не сверяясь с CONFIG.</summary>
+    public string DisplayName
+    {
+        get
+        {
+            string? bleName = LastConfig?.S20;
+            if (!string.IsNullOrEmpty(bleName)) return bleName!;
+            if (!string.IsNullOrWhiteSpace(DeviceName)) return DeviceName!;
+            return "прибор";
+        }
+    }
+
+    /// <summary>Готовая строка шапки — общая для экранов с однострочной шапкой связи
+    /// (полноэкранный график, показания, доп. уставки; главный экран рисует те же данные по своим
+    /// отдельным View, но тем же <see cref="DisplayName"/>). Адрес показан в обоих состояниях —
+    /// меняется только слово состояния, не сам факт «с каким прибором говорим».</summary>
+    public string ConnectionHeaderText
+    {
+        get
+        {
+            string address = DeviceAddress?.ToUpperInvariant() ?? "—";
+            return IsConnected ? $"● {DisplayName} — {address}" : $"○ {DisplayName} — {address} · связь потеряна";
+        }
+    }
 
     /// <summary>Момент первой точки графика в этой сессии — подпись «время сессии» у карточки
     /// графика (TZ §1, блок 4).</summary>
@@ -117,7 +146,6 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     {
         if (_device is null) return;
         _device = null;
-        DeviceAddress = null;
         StopPolling();
         ConnectionChanged?.Invoke();
     }
