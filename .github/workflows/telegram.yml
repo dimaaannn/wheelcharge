@@ -1,0 +1,82 @@
+# Анонс выпуска в Telegram: срабатывает, когда владелец жмёт «Publish release» на черновике.
+# Событие `published` черновики не поднимают, поэтому недопубликованное бот не разболтает никогда;
+# ручной прогон сборки (workflow_dispatch в release.yml) сюда тоже не попадает.
+#
+# Второй вход — ручной запуск с именем тега: релизное событие исполняет файл с коммита тега, и
+# починка воркфлоу до уже опубликованного релиза иначе не дотягивается (в WheelTalk первый выпуск
+# так и остался без анонса — отсюда и вход).
+#
+# Краткое описание берётся из аннотации тега: по конвенции release.md это одна строка сути, и она
+# пишется на каждый выпуск. Второго текста не заводим, чтобы им не расходиться.
+#
+# Нужны два секрета (как их завести — docs/github-setup.md):
+#   TELEGRAM_BOT_TOKEN — токен бота от @BotFather;
+#   TELEGRAM_CHAT_ID   — канал: @имя_канала или числовой -100…; бот должен быть админом канала.
+# Секретов нет — шаг честно падает с подсказкой, а не молчит: анонс, который «не случился и не
+# сказал почему», хуже отсутствия анонса.
+name: Анонс в Telegram
+
+on:
+  release:
+    types: [published]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Тег опубликованного релиза, например v0.2"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+jobs:
+  announce:
+    runs-on: ubuntu-latest
+
+    env:
+      # Одно имя на оба входа: событие приносит тег релизом, ручной запуск — полем формы.
+      TAG: ${{ github.event.release.tag_name || inputs.tag }}
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Собрать текст анонса
+        id: text
+        env:
+          REPO: ${{ github.repository }}
+        run: |
+          git fetch --tags --force
+          # Аннотация тега: первая строка — суть выпуска. Лёгкий тег аннотации не имеет — тогда
+          # обходимся именем тега, но об этом говорим в журнале прогона, а не молчим.
+          SUBJECT=$(git tag -l --format="%(contents:subject)" "$TAG")
+          if [ -z "$SUBJECT" ]; then
+            echo "У тега $TAG нет аннотации — анонс уйдёт без строки сути."
+            SUBJECT="$TAG"
+          fi
+          {
+            echo "text<<TEXT_EOF"
+            echo "$SUBJECT"
+            echo ""
+            echo "https://github.com/$REPO/releases/tag/$TAG"
+            echo "TEXT_EOF"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Отправить в канал
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
+          TEXT: ${{ steps.text.outputs.text }}
+        run: |
+          if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
+            echo "Нет секретов TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID — анонсировать нечем."
+            echo "Как их завести — docs/github-setup.md."
+            exit 1
+          fi
+
+          curl -sS --fail-with-body \
+            --form-string chat_id="$CHAT_ID" \
+            --form-string text="$TEXT" \
+            --form-string disable_web_page_preview=false \
+            "https://api.telegram.org/bot$BOT_TOKEN/sendMessage"

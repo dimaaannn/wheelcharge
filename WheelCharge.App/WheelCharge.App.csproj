@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Чистая логика приложения — оценка заряда, буфер точек графика. Не протокол
+         (WheelCharge.Protocol её не касается) и не разметка (WheelCharge.Droid): расчёты
+         не засоряют ни то, ни другое (владелец, docs/APP-MAIN-PLAN.md). Без BLE, без Android,
+         без ссылки на WheelCharge.Protocol — только числа на входе и числа на выходе,
+         тестируется без прибора и без эмулятора. -->
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>WheelCharge.App</RootNamespace>
+    <AssemblyName>WheelCharge.App</AssemblyName>
+    <Description>Чистая логика приложения GULI Charger: оценка заряда, буфер точек графика.</Description>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <InternalsVisibleTo Include="WheelCharge.App.Tests" />
+  </ItemGroup>
+
+</Project>

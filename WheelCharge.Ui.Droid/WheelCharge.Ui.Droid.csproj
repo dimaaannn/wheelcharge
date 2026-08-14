@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Библиотека экранов, а не приложение: ни одного [Activity], ни одного разрешения. Здесь
+         живёт ВСЁ, что видно глазами, — чтобы боевое приложение (WheelCharge.Droid) и стенд
+         (WheelCharge.Lab.Droid) показывали один и тот же код экрана, а не две похожие копии.
+         Приём — с WheelTalk.Dashboard.Droid (копией, не ссылкой: HWSC отдельный солюшен). -->
+    <TargetFramework>net10.0-android</TargetFramework>
+    <RootNamespace>WheelCharge.Ui.Droid</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <!-- Тот же нижний предел, что у обоих приложений. -->
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- WindowCompat/ViewCompat — полноэкранный режим (Widgets/EdgeToEdge.cs). -->
+    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.19.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!-- Протокол — только на чтение типов (HwscConfig/HwscValues/ConfigFields): библиотека
+         проверена на приборе и живёт своей жизнью. -->
+    <ProjectReference Include="..\WheelCharge.Protocol\WheelCharge.Protocol.csproj" />
+    <!-- Оценка заряда, кольцо точек, шаблоны колёс — чистая логика без Android. -->
+    <ProjectReference Include="..\WheelCharge.App\WheelCharge.App.csproj" />
+  </ItemGroup>
+
+</Project>

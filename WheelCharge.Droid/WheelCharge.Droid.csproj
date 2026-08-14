@@ -1,0 +1,51 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- Имя приложения и пакета выбраны владельцем 14.08.2026, перед публикацией. Менять их
+         после первой раздачи APK нельзя: id — это личность приложения, с другим id обновление
+         не встанет поверх установленного, а поставится вторым приложением рядом.
+         Тот же TFM/SupportedOSPlatformVersion, что у WheelTalk.Droid — тот же набор BLE-API. -->
+    <TargetFramework>net10.0-android</TargetFramework>
+    <OutputType>Exe</OutputType>
+    <RootNamespace>WheelCharge.Droid</RootNamespace>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+
+    <ApplicationTitle>WheelCharge</ApplicationTitle>
+    <ApplicationId>com.wheelcharge.droid</ApplicationId>
+    <ApplicationVersion>1</ApplicationVersion>
+    <ApplicationDisplayVersion>0.1</ApplicationDisplayVersion>
+
+    <!-- Проверка включённых служб геолокации перед сканом (Android ≤11) хочет 28 — та же причина,
+         что у WheelTalk.Droid. -->
+    <SupportedOSPlatformVersion>28.0</SupportedOSPlatformVersion>
+  </PropertyGroup>
+
+  <PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+    <AndroidPackageFormat>apk</AndroidPackageFormat>
+    <RuntimeIdentifiers>android-arm64</RuntimeIdentifiers>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <!-- ActivityCompat/ContextCompat — разрешения в рантайме (BleReadiness), тот же приём,
+         что в WheelTalk.Droid/Ble/BleReadiness.cs. Больше ничего сверх платформы не нужно:
+         экран собирается обычными Android.Widget без Material/RecyclerView — дизайн не важен. -->
+    <PackageReference Include="Xamarin.AndroidX.Core" Version="1.19.0.1" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\WheelCharge.Protocol\WheelCharge.Protocol.csproj" />
+    <!-- Оценка заряда и буфер точек графика — чистая логика, отдельно от Android (WheelCharge.App). -->
+    <ProjectReference Include="..\WheelCharge.App\WheelCharge.App.csproj" />
+    <!-- Экраны целиком: вёрстка, живые числа, тема. Общие со стендом (WheelCharge.Lab.Droid) —
+         не копией, а тем же кодом: копия разошлась бы с боем молча. -->
+    <ProjectReference Include="..\WheelCharge.Ui.Droid\WheelCharge.Ui.Droid.csproj" />
+  </ItemGroup>
+
+
+  <!-- Подпись своим ключом. Что в файле должно лежать — в signing.props.example рядом; сам он в
+       git не берётся: там пути этой машины и ссылки на файл с паролем. Нет файла — Release
+       подписывается отладочным ключом, и репозиторий остаётся собираемым на чужой машине. -->
+  <Import Project="signing.props" Condition="Exists('signing.props')" />
+
+</Project>

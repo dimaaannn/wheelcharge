@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- РАЗРЕШЕНИЙ НЕТ НИ ОДНОГО, и это свойство стенда, а не недоделка: ни BLE, ни геолокации,
+	     ни сети. Всё, что он показывает, он выдумывает сам (Simulation/), поэтому работает сразу
+	     после установки — без прибора, без включённого Bluetooth и без единого диалога разрешений.
+	     Появится здесь хоть одно разрешение — значит стенд начал зависеть от мира, и смысл его
+	     существования потерян. -->
+	<application android:allowBackup="false" android:icon="@mipmap/appicon" android:label="WheelCharge Lab" android:supportsRtl="true" />
+</manifest>

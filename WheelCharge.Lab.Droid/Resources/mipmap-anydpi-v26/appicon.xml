@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Адаптивная иконка — тот же приём, что WheelTalk.Droid/Resources/mipmap-anydpi-v26/appicon.xml.
+     minSdk этого приложения — 28, адаптивные иконки — с 26, так что этот файл видят все версии,
+     на которых приложение вообще ставится. Слой <monochrome> обязателен для тем Android 13+: без
+     него система сама уменьшает цветную иконку и рисует её в белом кружке — не то, что нарисовано. -->
+<adaptive-icon xmlns:android="http://schemas.android.com/apk/res/android">
+	<background android:drawable="@color/appicon_background" />
+	<foreground android:drawable="@drawable/appicon_foreground" />
+	<monochrome android:drawable="@drawable/appicon_foreground" />
+</adaptive-icon>

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Задний слой адаптивной иконки — тот же цвет, что у WheelTalk (WheelTalk.Droid/Resources/
+         values/colors.xml): держать его общим для семьи приложений осмысленнее, чем подбирать
+         новый оттенок фону, который сам по себе ничего не означает — смысл несёт рисунок сверху. -->
+    <color name="appicon_background">#101010</color>
+</resources>

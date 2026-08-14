@@ -1,0 +1,25 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <!-- net10.0 — как и весь солюшен. Библиотека без внешних зависимостей и без
+         платформенного кода, так что встаёт и в кросс-платформенные головы (MAUI net10). -->
+    <TargetFramework>net10.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <RootNamespace>WheelCharge.Protocol</RootNamespace>
+    <AssemblyName>WheelCharge.Protocol</AssemblyName>
+    <Description>Кодек BLE-протокола GULI "HW Smart Charger" (модуль hwcdq). Транспортно-независим.</Description>
+  </PropertyGroup>
+
+  <!-- Публичная поверхность узкая (владелец, 13.08.2026 — библиотека встраивается в чужое
+       приложение): внутренняя кухня протокола (FrameCodec, Cmd, Payload, HwscDecoder,
+       HwscRequests, FrameAssembler) — internal. Друзьям по сборке — тестам и своему
+       диагностическому CLI (WheelCharge.Tool, тот же уровень доверия, что и тесты) —
+       доступ открыт явно, а не выворачиванием API наружу ради них. -->
+  <ItemGroup>
+    <InternalsVisibleTo Include="WheelCharge.Protocol.Tests" />
+    <InternalsVisibleTo Include="hwsc" /> <!-- AssemblyName инструмента WheelCharge.Tool — не совпадает с именем проекта -->
+  </ItemGroup>
+
+</Project>

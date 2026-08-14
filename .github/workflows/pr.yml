@@ -1,0 +1,64 @@
+# Проверка ветки перед вливанием: собираются оба приложения и прогоняются тесты.
+# Приём и состав шагов — как в WheelTalk (.github/workflows/pr.yml): та же связка JDK 17 +
+# .NET 10 + платформа Android, потому что грабли на раннере у них общие.
+name: Проверка
+
+on:
+  pull_request:
+    branches:
+      - master
+
+permissions:
+  contents: read
+
+concurrency:
+  # По НОМЕРУ PR, а не по имени ветки: в публичном репозитории ветки форков зовутся одинаково
+  # («patch-1»), и прогоны разных людей гасили бы друг друга.
+  group: pr-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+
+      # .NET Android требует JDK 17. На раннере JDK несколько, поэтому выбираем явно.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: '10.0.x'
+
+      - name: Рабочая нагрузка android
+        run: dotnet workload install android
+
+      - name: Платформа Android 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      # Библиотека и логика — без Android вовсе: если сломано здесь, дальше идти незачем.
+      - name: Библиотека протокола и логика
+        # По одному проекту в строке: `dotnet build` берёт РОВНО один проект, два аргумента
+        # дают MSB1008 «Only one project can be specified» — проверено локально 14.08.2026.
+        run: |
+          dotnet build WheelCharge.Protocol -c Release
+          dotnet build WheelCharge.App -c Release
+
+      - name: Приложение
+        run: dotnet build WheelCharge.Droid -c Release -f net10.0-android
+
+      # Стенд собирается тем же заходом не для красоты: он делит с приложением весь код экранов
+      # (WheelCharge.Ui.Droid), и правка, ломающая стенд, ломает и приложение — просто позже.
+      - name: Стенд
+        run: dotnet build WheelCharge.Lab.Droid -c Release -f net10.0-android
+
+      - name: Тесты
+        run: |
+          dotnet test WheelCharge.Protocol.Tests -c Release
+          dotnet test WheelCharge.App.Tests -c Release

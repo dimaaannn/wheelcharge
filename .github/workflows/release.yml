@@ -1,0 +1,217 @@
+# Владелец пушит тег `v<версия>` — сборка собирает подписанный APK и кладёт его в ЧЕРНОВИК
+# релиза. Черновик, а не готовый релиз: текст пишет человек (docs/release.md), машина заполняет
+# только измеримое — имя файла, размер, отпечаток.
+#
+# Ручной запуск (workflow_dispatch) собирает то же самое, но релиз не трогает и кладёт APK в
+# артефакты прогона. Им проверяют саму сборку, ничего не выпуская наружу.
+#
+# Выпуск возможен только из master: тег обязан стоять на коммите, уже влитом туда.
+#
+# Приём перенесён из WheelTalk (.github/workflows/release.yml) вместе с граблями, которые там уже
+# стоили вечеров: код сборки в имени файла, сверка тега с версией, проверка секретов ВНУТРИ run.
+name: Выпуск
+
+on:
+  push:
+    tags:
+      - "v*"
+  workflow_dispatch:
+
+permissions:
+  contents: write   # нужно для создания релиза; на ручном запуске не используется
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
+      - name: Тег должен быть в master
+        if: github.event_name == 'push'
+        run: |
+          if ! git merge-base --is-ancestor "$GITHUB_SHA" origin/master; then
+            echo "Тег ${GITHUB_REF_NAME} стоит на коммите, которого нет в master."
+            echo "Порядок — docs/release.md: влить в master, затем ставить тег."
+            exit 1
+          fi
+
+      # .NET Android требует JDK 17. На раннере JDK несколько, поэтому выбираем явно.
+      - uses: actions/setup-java@v5
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: "10.0.x"
+
+      - name: Рабочая нагрузка android
+        run: dotnet workload install android
+
+      - name: Платформа Android 36
+        run: |
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0"
+
+      - name: Тесты
+        # По одному проекту в строке: `dotnet test` берёт РОВНО один проект, два аргумента дают
+        # MSB1008 «Only one project can be specified» — проверено локально 14.08.2026.
+        run: |
+          dotnet test WheelCharge.Protocol.Tests -c Release
+          dotnet test WheelCharge.App.Tests -c Release
+
+      - name: Разложить ключ подписи
+        env:
+          KEYSTORE_BASE64: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          if [ -z "$KEYSTORE_BASE64" ] || [ -z "$KEYSTORE_PASSWORD" ]; then
+            echo "Нет секретов ANDROID_KEYSTORE_BASE64 / ANDROID_KEYSTORE_PASSWORD."
+            echo "Без них сборка подписалась бы отладочным ключом и поверх установленного"
+            echo "приложения не встала бы — это хуже, чем не собраться вовсе."
+            echo "Как их завести — docs/github-setup.md."
+            exit 1
+          fi
+          printf "%s" "$KEYSTORE_BASE64" | base64 -d > "$RUNNER_TEMP/release.keystore"
+          # Пароль ДВАЖДЫ, на двух строках: apksigner читает файл последовательно — --ks-pass
+          # берёт первую строку, --key-pass вторую. С одной строкой сборка падает на «end of file
+          # reached», а убрать второй параметр нельзя (error XA4314). Грабля WheelTalk, проверена.
+          printf "%s\n%s\n" "$KEYSTORE_PASSWORD" "$KEYSTORE_PASSWORD" > "$RUNNER_TEMP/storepass.txt"
+
+      - name: Публикация
+        env:
+          KEY_ALIAS: ${{ secrets.ANDROID_KEY_ALIAS }}
+        run: |
+          # Псевдоним ключа — секретом, с запасным значением: у ключа этого проекта он
+          # wheelcharge. Секрет нужен только тому, кто подписывает другим ключом.
+          ALIAS="${KEY_ALIAS:-wheelcharge}"
+          dotnet publish WheelCharge.Droid -c Release -f net10.0-android \
+            -p:AndroidKeyStore=true \
+            -p:AndroidSigningKeyStore="$RUNNER_TEMP/release.keystore" \
+            -p:AndroidSigningKeyAlias="$ALIAS" \
+            -p:AndroidSigningStorePass="file:$RUNNER_TEMP/storepass.txt" \
+            -p:AndroidSigningKeyPass="file:$RUNNER_TEMP/storepass.txt"
+
+      - name: Имя APK и сверка с тегом
+        id: apk
+        run: |
+          CSPROJ=WheelCharge.Droid/WheelCharge.Droid.csproj
+          VERSION=$(sed -n "s:.*<ApplicationDisplayVersion>\(.*\)</ApplicationDisplayVersion>.*:\1:p" "$CSPROJ")
+          if [ -z "$VERSION" ]; then echo "Не нашёл ApplicationDisplayVersion в $CSPROJ"; exit 1; fi
+          CODE=$(sed -n "s:.*<ApplicationVersion>\(.*\)</ApplicationVersion>.*:\1:p" "$CSPROJ")
+          if [ -z "$CODE" ]; then echo "Не нашёл ApplicationVersion в $CSPROJ"; exit 1; fi
+          # Имя пакета читаем из csproj, а не пишем сюда: оно ещё может смениться до первой
+          # раздачи, и воркфлоу не должен становиться вторым местом, где его правят.
+          APPID=$(sed -n "s:.*<ApplicationId>\(.*\)</ApplicationId>.*:\1:p" "$CSPROJ")
+          if [ -z "$APPID" ]; then echo "Не нашёл ApplicationId в $CSPROJ"; exit 1; fi
+
+          if [ "${{ github.event_name }}" = "push" ]; then
+            TAG="${GITHUB_REF_NAME}"
+            # Допустимы «v0.2» и «v0.2-b7» — вторая и следующие сборки того же номера. Суффикс
+            # «-b» сверяется с кодом сборки точно: тег с чужим кодом выпустил бы наружу не ту
+            # сборку под правильным именем.
+            case "$TAG" in
+              "v$VERSION"|"v$VERSION-b$CODE") ;;
+              *) echo "Тег $TAG не соответствует версии $VERSION (код $CODE) в csproj"; exit 1 ;;
+            esac
+          fi
+
+          # Код сборки — в имени файла: два APK одной версии с разным содержимым и одинаковым
+          # именем уже дважды стоили вечера в WheelTalk.
+          NAME="wheelcharge-$VERSION-b$CODE-arm64.apk"
+          SRC="WheelCharge.Droid/bin/Release/net10.0-android/publish/$APPID-Signed.apk"
+          if [ ! -f "$SRC" ]; then
+            echo "Не нашёл собранный APK: $SRC"
+            ls -la WheelCharge.Droid/bin/Release/net10.0-android/publish/ || true
+            exit 1
+          fi
+          mv "$SRC" "$RUNNER_TEMP/$NAME"
+
+          echo "version=$VERSION" >> "$GITHUB_OUTPUT"
+          echo "name=$NAME" >> "$GITHUB_OUTPUT"
+          echo "path=$RUNNER_TEMP/$NAME" >> "$GITHUB_OUTPUT"
+          echo "size=$(du -h "$RUNNER_TEMP/$NAME" | cut -f1)" >> "$GITHUB_OUTPUT"
+          echo "sha256=$(sha256sum "$RUNNER_TEMP/$NAME" | cut -d" " -f1)" >> "$GITHUB_OUTPUT"
+
+      - name: Проверить подпись
+        run: |
+          "$ANDROID_HOME/build-tools/36.0.0/apksigner" verify -v --print-certs \
+            "${{ steps.apk.outputs.path }}"
+
+      - name: Артефакт прогона
+        if: github.event_name == 'workflow_dispatch'
+        uses: actions/upload-artifact@v7
+        with:
+          name: ${{ steps.apk.outputs.name }}
+          path: ${{ steps.apk.outputs.path }}
+
+      - name: Черновик релиза
+        if: github.event_name == 'push'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          NAME: ${{ steps.apk.outputs.name }}
+          SIZE: ${{ steps.apk.outputs.size }}
+          SHA256: ${{ steps.apk.outputs.sha256 }}
+          VERSION: ${{ steps.apk.outputs.version }}
+          APK: ${{ steps.apk.outputs.path }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+        run: |
+          # Текст релиза — из docs/releases/<версия>.md, если он есть и не пуст. Файл именной, на
+          # свою версию: чужой текст не подхватится никогда.
+          NOTES_SRC="docs/releases/$VERSION.md"
+          NOTES="$RUNNER_TEMP/notes.md"
+          if [ -s "$NOTES_SRC" ]; then
+            cat "$NOTES_SRC" > "$NOTES"
+            printf "\n" >> "$NOTES"
+          else
+            printf "%s\n\n" "<!-- Дописать перед публикацией: что нового, что НЕ проверено на живом приборе, чего делать нельзя. Или заранее положить текст в docs/releases/<версия>.md — тогда черновик приходит готовым. -->" > "$NOTES"
+          fi
+
+          {
+            printf "**Файл.** \`%s\`, %s, одна архитектура \`arm64-v8a\`, minSdk 28 (Android 9).\n" "$NAME" "$SIZE"
+            printf "Подпись — ключом владельца; отпечаток сертификата в [docs/release.md](https://github.com/%s/blob/%s/docs/release.md).\n\n" "$REPO" "$TAG"
+            printf '```\nSHA-256 (APK)  %s\n```\n' "$SHA256"
+          } >> "$NOTES"
+
+          gh release create "$TAG" "$APK" \
+            --draft \
+            --title "WheelCharge $VERSION" \
+            --notes-file "$NOTES"
+
+      - name: Сборка владельцу в личку
+        # Контекст secrets в `if` шага НЕДОСТУПЕН: «Unrecognized named-value: secrets» валит весь
+        # воркфлоу на разборе, до сборки дело не доходит (грабля выпуска WheelTalk b17). Потому
+        # наличие секретов проверяется ВНУТРИ run: нет секрета — шаг тихо выходит, а не падает.
+        # Личный экземпляр APK — удобство, не условие выпуска.
+        if: github.event_name == 'push'
+        continue-on-error: true   # недоступный Telegram не должен ронять релизную сборку
+        env:
+          BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
+          CHAT_ID: ${{ secrets.TELEGRAM_DM_CHAT_ID }}
+          CAPTION: "${{ github.ref_name }} — черновик собран"
+          APK: ${{ steps.apk.outputs.path }}
+        run: |
+          if [ -z "$CHAT_ID" ]; then
+            echo "Нет секрета TELEGRAM_DM_CHAT_ID — личная сборка не заказана, пропускаю."
+            exit 0
+          fi
+          if [ -z "$BOT_TOKEN" ]; then
+            echo "Нет секрета TELEGRAM_BOT_TOKEN — отправлять нечем, пропускаю."
+            exit 0
+          fi
+
+          # Файл — глазами до отправки: пустой $APK даёт curl загадочное «(26)».
+          ls -la "$APK"
+
+          if ! curl -sS --fail-with-body \
+            --form-string chat_id="$CHAT_ID" \
+            --form-string caption="$CAPTION" \
+            -F document=@"$APK" \
+            "https://api.telegram.org/bot$BOT_TOKEN/sendDocument"; then
+            echo "Отправка APK владельцу в личку не прошла — черновик релиза это не отменяет."
+            exit 1
+          fi

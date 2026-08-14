@@ -1,0 +1,10 @@
+<Solution>
+  <Project Path="WheelCharge.App.Tests/WheelCharge.App.Tests.csproj" />
+  <Project Path="WheelCharge.App/WheelCharge.App.csproj" />
+  <Project Path="WheelCharge.Droid/WheelCharge.Droid.csproj" />
+  <Project Path="WheelCharge.Lab.Droid/WheelCharge.Lab.Droid.csproj" />
+  <Project Path="WheelCharge.Protocol.Tests/WheelCharge.Protocol.Tests.csproj" />
+  <Project Path="WheelCharge.Protocol/WheelCharge.Protocol.csproj" />
+  <Project Path="WheelCharge.Tool/WheelCharge.Tool.csproj" />
+  <Project Path="WheelCharge.Ui.Droid/WheelCharge.Ui.Droid.csproj" />
+</Solution>

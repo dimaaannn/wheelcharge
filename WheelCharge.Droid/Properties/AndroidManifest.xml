@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+	<!-- Без бэкапа — то же решение, что у WheelTalk.Droid, и по той же причине: ничего похожего
+	     на WAL-базу здесь нет, но пароль прибора всё равно не то, что стоит нечаянно унести в
+	     автобэкап чужого устройства. Иконка и подпись — свои, родственные основному проекту, но не
+	     повторяющие его (Resources/drawable/appicon_foreground.xml). -->
+	<application android:allowBackup="false" android:icon="@mipmap/appicon" android:label="WheelCharge" android:supportsRtl="true" />
+
+	<!-- Тот же набор, что в WheelTalk.Droid/Properties/AndroidManifest.xml — оба диапазона версий
+	     разом, а не выбор по SDK на этапе сборки: Android ≤11 гейтит скан как «геолокационную»
+	     операцию (BLUETOOTH+BLUETOOTH_ADMIN+ACCESS_FINE_LOCATION), 12+ заменяет это на _SCAN/_CONNECT.
+	     neverForLocation обязателен на _SCAN — без него Android 12+ молча требует ACCESS_FINE_LOCATION
+	     (которое здесь ограничено maxSdkVersion=30) и отдаёт пустой скан без единой ошибки в логе
+	     (WheelTalk наступил на это 31.07.2026). -->
+	<uses-permission android:name="android.permission.BLUETOOTH" android:maxSdkVersion="30" />
+	<uses-permission android:name="android.permission.BLUETOOTH_ADMIN" android:maxSdkVersion="30" />
+	<uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" android:maxSdkVersion="30" />
+	<uses-permission android:name="android.permission.BLUETOOTH_SCAN" android:usesPermissionFlags="neverForLocation" />
+	<uses-permission android:name="android.permission.BLUETOOTH_CONNECT" />
+
+	<uses-feature android:name="android.hardware.bluetooth_le" android:required="true" />
+</manifest>

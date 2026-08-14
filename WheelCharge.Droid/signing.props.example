@@ -1,0 +1,39 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Образец. Настоящий файл называется signing.props, лежит рядом и в репозиторий НЕ берётся
+  (см. .gitignore): в нём пути конкретной машины, а в чужих руках он бесполезен и вреден.
+
+  Без signing.props сборка не ломается: Release подписывается отладочным ключом. Это нарочно —
+  репозиторий обязан собираться на машине, где ключа нет и быть не должно.
+
+  ⚠ Ключ тот же, что у WheelTalk (решение владельца 14.08.2026): одно хранилище на оба
+  приложения, один издатель. Значит и цена потери та же — потеря хранилища или пароля
+  необратима: выпустить обновление, встающее поверх установленного приложения, станет нельзя
+  ничем. Копия — на другом носителе, пароль — в менеджере паролей, отдельно от файла.
+
+  ЧТО ЗАПОЛНИТЬ
+
+  1. AndroidSigningKeyStore — путь к хранилищу (у владельца C:\Work\repos\key\wheeltalk-release.keystore).
+  2. AndroidSigningKeyAlias — псевдоним ключа внутри хранилища.
+  3. Пароли — ссылкой на файл, а не текстом: file:<путь>, где по пути лежит файл с одним паролем.
+     Так пароль не появляется ни в одном файле дерева репозитория, даже исключённом из git:
+     исключённый файл всё ещё можно закоммитить опечаткой в `git add -f` или утащить копированием
+     папки.
+
+     ГРАБЛИ, проверенные на WheelTalk. Пароль в файле записывается ДВАЖДЫ, на двух строках:
+     apksigner читает файл последовательно — --ks-pass берёт первую строку, --key-pass вторую.
+     С одной строкой сборка падает на «Failed to read Key ... password ... end of file reached»,
+     а убрать второй параметр нельзя (error XA4314). Для PKCS12 обе строки одинаковые.
+
+     Файл писать без BOM: PowerShell 5.1 `Set-Content -Encoding UTF8` дописывает три служебных
+     байта, и они попадают в пароль.
+-->
+<Project>
+  <PropertyGroup Condition="'$(Configuration)' == 'Release'">
+    <AndroidKeyStore>true</AndroidKeyStore>
+    <AndroidSigningKeyStore>ПУТЬ\Кelease.keystore</AndroidSigningKeyStore>
+    <AndroidSigningKeyAlias>ПСЕВДОНИМ</AndroidSigningKeyAlias>
+    <AndroidSigningStorePass>file:ПУТЬ\К\storepass.txt</AndroidSigningStorePass>
+    <AndroidSigningKeyPass>file:ПУТЬ\К\storepass.txt</AndroidSigningKeyPass>
+  </PropertyGroup>
+</Project>
