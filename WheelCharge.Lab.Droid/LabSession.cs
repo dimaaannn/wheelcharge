@@ -17,7 +17,10 @@ public sealed class LabSession : IDisposable
     /// <summary>Четверть секунды — окно мини-графика (48 точек) набирается за дюжину секунд.</summary>
     private static readonly TimeSpan PollInterval = TimeSpan.FromMilliseconds(250);
 
-    private const string FakeAddress = "A4:C1:38:1A:B0:01";
+    /// <summary>Адрес и имя выдуманного прибора — публичные: их же показывает экран поиска
+    /// стенда, и жить им положено в одном месте, а не в двух похожих строках.</summary>
+    public const string DeviceAddress = "A4:C1:38:1A:B0:01";
+    public const string DeviceName = "GULI-LAB";
 
     public SimulatedCharger Charger { get; } = new();
     public ChargerSession Live { get; }
@@ -36,7 +39,7 @@ public sealed class LabSession : IDisposable
     {
         if (Live.IsConnected) return;
         Live.Log.Action("стенд: связь установлена (выдумка)");
-        Live.Attach(Charger, FakeAddress, "GULI-LAB");
+        Live.Attach(Charger, DeviceAddress, DeviceName);
     }
 
     /// <summary>«Связь оборвалась» — то, ради чего стенд и заведён: видно, как гаснут кнопки,

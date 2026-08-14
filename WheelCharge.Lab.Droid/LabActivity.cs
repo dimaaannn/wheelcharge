@@ -18,7 +18,7 @@ namespace WheelCharge.Lab.Droid;
 [Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class LabActivity : Activity
 {
-    private static readonly string[] ScreenNames = ["Главный", "График во весь экран", "Ещё настройки", "Показания", "Лог"];
+    private static readonly string[] ScreenNames = ["Главный", "График во весь экран", "Ещё настройки", "Показания", "Лог", "Поиск прибора"];
     private static readonly string[] StageNames = ["начало CC", "середина CC", "дозаряд CV", "готово"];
     private static readonly ChargeStage[] Stages = [ChargeStage.CcStart, ChargeStage.CcMiddle, ChargeStage.CvTopping, ChargeStage.Done];
 
@@ -80,11 +80,24 @@ public sealed class LabActivity : Activity
     /// устаревшим, а тащить ради одной кнопки диспетчер из AndroidX дороже пользы.</para></summary>
     public override bool OnKeyDown(Keycode keyCode, KeyEvent? e)
     {
-        if (keyCode == Keycode.Back && _chrome.Visibility == ViewStates.Gone)
+        if (keyCode != Keycode.Back) return base.OnKeyDown(keyCode, e);
+
+        if (_chrome.Visibility == ViewStates.Gone)
         {
             _chrome.Visibility = ViewStates.Visible;
             return true;
         }
+
+        // Экраны стенда меняются внутри одной активности, стека у них нет — и «назад» с любого
+        // из них сворачивал стенд вместо возврата на главный (найдено владельцем 14.08.2026).
+        // В боевом приложении этой беды нет: там каждый экран — своя активность, и стек ведёт
+        // система. Здесь роль стека играет одна строка: не на главном — вернуться на главный.
+        if (_screenIndex != 0)
+        {
+            ShowScreen(0);
+            return true;
+        }
+
         return base.OnKeyDown(keyCode, e);
     }
 
@@ -203,12 +216,53 @@ public sealed class LabActivity : Activity
                 var screen = new LogScreen(this, _session.Live);
                 return new MountedScreen(screen.Root, screen.Attach, screen.Detach);
             }
+            case 5:
+            {
+                var root = BuildFakeScan();
+                return new MountedScreen(root, () => { }, () => { });
+            }
             default:
             {
                 var screen = new MainScreen(this, _session.Live, new LabScreenHost(this));
                 return new MountedScreen(screen.Root, screen.Attach, screen.Detach);
             }
         }
+    }
+
+    /// <summary>
+    /// Выдуманный поиск прибора: ровно одно устройство в списке — то же, которым притворяется
+    /// стенд. Настоящего скана здесь нет и быть не может (BLE у стенда нет вовсе, ни строки
+    /// разрешений в манифесте), а показать сам путь «поиск → выбор → связь» надо.
+    /// </summary>
+    private View BuildFakeScan()
+    {
+        var column = ViewFactory.VerticalLayout(this);
+
+        var title = ViewFactory.Label(this, "Поиск прибора", 18);
+        title.SetTypeface(title.Typeface, TypefaceStyle.Bold);
+        column.AddView(title);
+
+        var hint = ViewFactory.Label(this, "поиск…", 12);
+        hint.SetTextColor(ThemeColors.Muted(this));
+        column.AddView(hint);
+
+        var device = ViewFactory.ChipButton(this, LabSession.DeviceName + "\n" + LabSession.DeviceAddress);
+        device.SetLines(2);
+        device.LayoutParameters = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(this, 58));
+        device.Click += (_, _) =>
+        {
+            _session.Connect();
+            RefreshLinkButton();
+            ShowScreen(0);
+        };
+        column.AddView(device);
+
+        var note = ViewFactory.Label(this, "стенд показывает одно устройство — своё; настоящего скана здесь нет", 11);
+        note.SetTextColor(ThemeColors.Muted(this));
+        column.AddView(note);
+
+        return column;
     }
 
     /// <summary>Показанный экран, приведённый к общему виду: у экранов нет общего предка (и не
@@ -225,11 +279,11 @@ public sealed class LabActivity : Activity
         public void OpenReadings() => lab.ShowScreen(3);
         public void OpenLog() => lab.ShowScreen(4);
 
-        public void OpenConnection()
-        {
-            lab._session.Connect();
-            lab.RefreshLinkButton();
-        }
+        // Не мгновенная связь по нажатию, а тот же путь, каким идёт человек у прибора: экран
+        // поиска с одним найденным устройством (владелец 14.08.2026). Демонстрация обязана
+        // показывать весь путь, иначе на стенде не видно ни экрана поиска, ни того, что связь
+        // берётся не из воздуха.
+        public void OpenConnection() => lab.ShowScreen(5);
 
         public void Disconnect()
         {
