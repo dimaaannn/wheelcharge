@@ -3,11 +3,16 @@ using Android.OS;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
 using Android.Content.PM;
+using Android.Views;
 
 namespace WheelCharge.Droid;
 
 /// <summary>«Ещё настройки уставок» — рамка вокруг <see cref="MoreSetpointsScreen"/>.</summary>
-[Activity(Label = "WheelCharge — ещё настройки", ScreenOrientation = ScreenOrientation.Portrait)]
+// AdjustResize не двигает окно под edge-to-edge (план 1.1 §1.1, факт разведки 2) — он здесь ради
+// Android 9/10, где AndroidX бэкпортирует инсет IME приближением, а не числом от системы, и просит
+// именно этот флаг в манифесте (docs/research-keyboard.md, факт 3).
+[Activity(Label = "WheelCharge — ещё настройки", ScreenOrientation = ScreenOrientation.Portrait,
+    WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed class MoreSetpointsActivity : Activity
 {
     private MoreSetpointsScreen _screen = null!;

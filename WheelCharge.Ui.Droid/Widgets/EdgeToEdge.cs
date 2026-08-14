@@ -1,8 +1,11 @@
-﻿using Android.App;
+﻿using System.Collections.Generic;
+using Android.App;
 using Android.Views;
 using AndroidX.Core.View;
 
 namespace WheelCharge.Ui.Droid.Widgets;
+
+using Insets = AndroidX.Core.Graphics.Insets;
 
 /// <summary>
 /// Приложение во весь экран (владелец 13.08.2026, замечание 1) — приём и часть кода перенесены из
@@ -42,7 +45,20 @@ public static class EdgeToEdge
 
         int left = root.PaddingLeft, top = root.PaddingTop, right = root.PaddingRight, bottom = root.PaddingBottom;
         ViewCompat.SetOnApplyWindowInsetsListener(root, new Listener(left, top, right, bottom));
+
+        // Плавное следование за клавиатурой (план 1.1 §1.1, путь B4 — владелец 14.08.2026: «штатная
+        // механика инсетов, не костыль»). Без колбэка паддинг из Listener приходит только на старте
+        // и в конце жеста, и экран режется скачком; WindowInsetsAnimationCompat даёт промежуточные
+        // кадры между тем же стартовым и конечным инсетом. DispatchModeStop — раздачу детям не
+        // заводим, весь корень уже под одним слушателем (капкан разведки «один рычаг — одному
+        // хозяину»). На Android 9/10 система кадров анимации инсетов не шлёт вовсе — там сработает
+        // только Listener, и клавиатура придёт одним скачком; это факт платформы этих версий, а не
+        // пропущенный путь.
+        ViewCompat.SetWindowInsetsAnimationCallback(root, new AnimationCallback(root, left, top, right, bottom));
     }
+
+    private static Insets Mask(WindowInsetsCompat insets) =>
+        insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout() | WindowInsetsCompat.Type.Ime())!;
 
     private sealed class Listener(int left, int top, int right, int bottom) : Java.Lang.Object, IOnApplyWindowInsetsListener
     {
@@ -50,8 +66,21 @@ public static class EdgeToEdge
         {
             if (v is null || insets is null) return insets;
 
-            var bars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
+            var bars = Mask(insets);
             v.SetPadding(left + bars.Left, top + bars.Top, right + bars.Right, bottom + bars.Bottom);
+            return insets;
+        }
+    }
+
+    private sealed class AnimationCallback(View view, int left, int top, int right, int bottom)
+        : WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DispatchModeStop)
+    {
+        public override WindowInsetsCompat? OnProgress(WindowInsetsCompat? insets, IList<WindowInsetsAnimationCompat>? runningAnimations)
+        {
+            if (insets is null) return insets;
+
+            var bars = Mask(insets);
+            view.SetPadding(left + bars.Left, top + bars.Top, right + bars.Right, bottom + bars.Bottom);
             return insets;
         }
     }

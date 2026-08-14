@@ -16,7 +16,10 @@ namespace WheelCharge.Lab.Droid;
 /// те же самые классы, что в бою (<c>WheelCharge.Ui.Droid.Screens</c>), а не их подобие: стенд, в
 /// котором вёрстка своя, врёт ровно там, где на него положились.
 /// </summary>
-[Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait)]
+// AdjustResize — то же, что и у боевого MoreSetpointsActivity (план 1.1 §1.1): стенд обязан вести
+// себя как бой на Android 9/10, иначе он ровно там, где нужнее всего, соврёт.
+[Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait,
+    WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed class LabActivity : Activity
 {
     private static readonly string[] ScreenNames = ["Главный", "График во весь экран", "Ещё настройки", "Показания", "Лог", "Поиск прибора"];
