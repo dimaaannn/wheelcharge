@@ -510,6 +510,23 @@ public sealed class MainScreen
     {
         if (!_session.IsConnected) return; // кнопка и так недоступна при обрыве — подстраховка на гонку
 
+        // ⚠ Питание отключается ПЕРЕД записью уставок, и это условие, а не удобство (владелец
+        // 14.08.2026): менять напряжение под нагрузкой — значит менять его на подключённом
+        // аккумуляторе. Не удалось отключить — набор не применяется вовсе: полприменения хуже,
+        // чем ничего, потому что человек считает набор применённым.
+        //
+        // Обратно питание включает человек сам. Приложение его не возвращает даже когда оно было
+        // включено до применения: включение — осознанное действие у прибора, а не побочный
+        // эффект нажатия ярлыка.
+        WriteFeedback.ShowPending(_writeStatus, "отключение питания…");
+        var powerOff = await WriteFeedback.ExecuteAsync(ct => _session.SetOutputAsync(false, ct), CancellationToken.None, WriteTimeout);
+        if (powerOff != WriteOutcome.Accepted)
+        {
+            WriteFeedback.ShowSummary(_writeStatus,
+                $"набор «{preset.Name}» не применён: питание не отключилось", allAccepted: false);
+            return;
+        }
+
         WriteFeedback.ShowPending(_writeStatus, "применение набора…");
 
         var results = new List<(string Name, WriteOutcome Outcome)>();
@@ -533,7 +550,10 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizePreset(preset.Name, results);
         bool allOk = results.Count > 0 && results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        WriteFeedback.ShowSummary(_writeStatus, text, allOk);
+        // Про отключённое питание говорим всегда, даже когда всё прошло: человек ушёл от прибора
+        // с мыслью «набор применён», а прибор при этом обесточен — узнать об этом он должен
+        // здесь, а не по остывшему колесу.
+        WriteFeedback.ShowSummary(_writeStatus, text + " · питание отключено", allOk);
     }
 
     private void ShowPresetEditorDialog(Preset? existing)
