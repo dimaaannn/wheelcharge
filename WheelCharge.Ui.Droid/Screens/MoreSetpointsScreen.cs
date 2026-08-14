@@ -85,8 +85,16 @@ public sealed class MoreSetpointsScreen
         AddTextField(content, "Имя BLE", ConfigFields.BleName,
             (v, ct) => _session.SetBleNameAsync(v, ct));
 
-        var root = new ScrollView(activity);
-        root.AddView(content);
+        // Root — контейнер, а не сам ScrollView (план 1.1 §1.1, путь B3). EdgeToEdge ставит паддинг
+        // на Root; если Root и есть ScrollView, паддинг достаётся видимой полосе, а не высоте
+        // прокрутки, и клавиатура ложится поверх поля в фокусе (капкан разведки: «стенд покажет не
+        // то, что бой» — на стенде вокруг экрана уже стоит свой контейнер, здесь его заводим и в
+        // бою). Сжатие высоты контейнера — единственное, что доскроллит ScrollView к полю само,
+        // руками прокруткой не занимаемся (см. docs/research-keyboard.md, «почему паддинг — половина пути»).
+        var scroll = new ScrollView(activity) { LayoutParameters = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent) };
+        scroll.AddView(content);
+        var root = new FrameLayout(activity);
+        root.AddView(scroll);
         Root = root;
 
         if (_session.LastConfig is { } config) Populate(config);
@@ -171,6 +179,7 @@ public sealed class MoreSetpointsScreen
             WriteFeedback.ShowPending(status);
             var outcome = await WriteFeedback.ExecuteAsync(ct => write(value, ct), CancellationToken.None, WriteTimeout);
             WriteFeedback.Show(status, outcome);
+            WriteFeedback.FlashButton(button, outcome);
         };
 
         _populators.Add(config => input.Text = (ConfigValue.TryRead(field, config) ?? 0f).ToString("0.00", CultureInfo.InvariantCulture));
@@ -235,6 +244,7 @@ public sealed class MoreSetpointsScreen
             WriteFeedback.ShowPending(status);
             var outcome = await WriteFeedback.ExecuteAsync(ct => write(text, ct), CancellationToken.None, WriteTimeout);
             WriteFeedback.Show(status, outcome);
+            WriteFeedback.FlashButton(button, outcome);
         };
 
         _populators.Add(config =>

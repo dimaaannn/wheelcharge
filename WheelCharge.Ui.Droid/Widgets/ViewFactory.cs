@@ -57,6 +57,13 @@ public static class ViewFactory
 
     public static Button ActionButton(Context ctx, string text) => ChipButton(ctx, text);
 
+    /// <summary>Прозрачность недоступной кнопки (план 1.1 §1.5) — тот же приём, что уже гасит
+    /// свежесть чисел на главном экране (<c>_powerStateWord.Alpha</c> в <c>MainScreen</c>), а не
+    /// перекраска фона: у ярлыков наборов фон и так красит извне <c>MainScreen.ApplyLimitTint</c>
+    /// (галочка совпадения / «похоже, не примет»), и второй хозяин той же заливки гонялся бы с ним
+    /// по каждому тику опроса, стирая то один, то другой результат.</summary>
+    public const float DisabledAlpha = 0.35f;
+
     /// <summary>
     /// Кнопка в стиле карточек экрана (владелец 13.08.2026: «кнопки выбираются из стиля»). Готовая
     /// <c>Button</c> платформы приносила с собой чужой вид — светло-серую плашку с тенью, ПРОПИСНЫМИ
@@ -69,7 +76,7 @@ public static class ViewFactory
     /// </summary>
     public static Button ChipButton(Context ctx, string text, float radiusDp = 12f)
     {
-        var b = new Button(ctx) { Text = text };
+        var b = new EnabledAwareButton(ctx) { Text = text };
         b.SetAllCaps(false);
         var bg = new GradientDrawable();
         bg.SetColor(Color.Rgb(0x14, 0x15, 0x17));
@@ -82,6 +89,25 @@ public static class ViewFactory
         b.SetPadding(padH, padV, padH, padV);
         b.SetMinimumHeight((int)Dp(ctx, 44));   // палец, а не глаз: меньше 44dp промахиваются
         return b;
+    }
+
+    /// <summary>Гаснет вместе с <c>Enabled</c> (план 1.1 §1.5) — платформенная <c>Button</c> сама
+    /// вид недоступности не меняет, и мёртвая кнопка выглядела нажимаемой вопреки обещанию README
+    /// «кнопки гаснут, чтобы нажатие не ушло в никуда». Разово здесь, а не в каждом экране, который
+    /// ставит <c>Enabled = false</c> — правит разом все кнопки обоих экранов, включая будущие.</summary>
+    private sealed class EnabledAwareButton : Button
+    {
+        public EnabledAwareButton(Context ctx) : base(ctx) { }
+
+        public override bool Enabled
+        {
+            get => base.Enabled;
+            set
+            {
+                base.Enabled = value;
+                Alpha = value ? 1f : DisabledAlpha;
+            }
+        }
     }
 
     /// <summary>Контейнер экрана верхнего уровня — свои поля от края (владелец 13.08.2026,

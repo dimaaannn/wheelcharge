@@ -1,6 +1,8 @@
 ﻿using System.Globalization;
+using System.Runtime.CompilerServices;
 using Android.Content;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -53,15 +55,18 @@ public static class WriteFeedback
     }
 
     /// <summary>
-    /// Сколько живут сообщения, прежде чем убраться самим. Владелец 14.08.2026: «надо убирать
-    /// сообщения, а не оставлять их висеть» — уходят <b>все</b>, разница только в сроке.
+    /// Сколько живут сообщения, прежде чем убраться самим — тот же срок красит и кнопку «Записать»
+    /// (<see cref="FlashButton"/>), и полосу сообщений (<see cref="MessageBar"/>): план 1.1 (§1.2,
+    /// §2.1) просил одну механику на обе задачи, не две похожие.
     /// <para>
-    /// Отказу прибора времени больше: он редкий, важный, и человек мог отвернуться. Но и он
-    /// уходит — иначе строка доживает до конца зарядки и перестаёт означать «сейчас», а экран
-    /// остаётся про давнюю неудачу вместо прибора.
+    /// Владелец 14.08.2026 про эти поля статуса: «надо убирать сообщения, а не оставлять их
+    /// висеть» — уходят все, разница только в сроке. <b>На полосе сообщений (план 1.1 §2.1,
+    /// 14.08.2026) это правило сменилось для отказов: они больше не уходят по таймеру вовсе, только
+    /// по нажатию</b> — решение владельца записано отдельно, не молчком. <see cref="FailureLifetime"/>
+    /// остаётся в силе там, где отказ всё ещё живёт строкой у самого поля (страница «Ещё настроек»).
     /// </para>
     /// </summary>
-    private static readonly TimeSpan SoftLifetime = TimeSpan.FromSeconds(8);
+    internal static readonly TimeSpan SoftLifetime = TimeSpan.FromSeconds(8);
     private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(20);
 
     /// <summary>
@@ -95,6 +100,10 @@ public static class WriteFeedback
         Plain(status, ThemeColors.Neutral);
     }
 
+    /// <summary>То же ожидание, что и у полевой строки — целью служит полоса сообщений главного
+    /// экрана (план 1.1 §2.1), не строка над кнопкой питания.</summary>
+    public static void ShowPending(MessageBar bar, string text) => bar.Show(text, MessageSeverity.Info);
+
     /// <summary>Ввод не число — до всякого обращения к прибору (TZ §6: «не число — не записано»).
     /// «Мягкая» неудача (см. <see cref="FailureLifetime"/>) — прибор тут ни при чём, плашка
     /// убирается сама.</summary>
@@ -104,6 +113,10 @@ public static class WriteFeedback
         Emphasize(status);
         HideLater(status);
     }
+
+    /// <summary>То же на полосе сообщений главного экрана — на ней это отказ (план 1.1 §2.1: цвет
+    /// по роду), гаснет только по нажатию, а не по таймеру.</summary>
+    public static void ShowInputError(MessageBar bar) => bar.Show("не число — не записано", MessageSeverity.Error);
 
     /// <summary>
     /// Итог записи одной уставки (TZ §6) — «напряжение задано 72.50 В» / «прибор отверг запись
@@ -133,41 +146,33 @@ public static class WriteFeedback
         }
     }
 
-    /// <summary>Итог записи выхода питания (TZ §6) — «питание включено» / «питание выключено» на
-    /// успехе, тот же общий отказ/нет-ответа, что у уставок.</summary>
-    public static void ShowOutputOutcome(TextView status, WriteOutcome outcome, bool turnOn)
+    /// <summary>Итог записи выхода питания (TZ §6) — на полосе сообщений главного экрана (план 1.1
+    /// §2.1: строка над кнопкой питания убрана совсем, ответ прибора переехал под шапку связи).</summary>
+    public static void ShowOutputOutcome(MessageBar bar, WriteOutcome outcome, bool turnOn)
     {
         switch (outcome)
         {
             case WriteOutcome.Accepted:
                 // Об удавшемся переключении не говорим ни слова (владелец 14.08.2026): состояние
                 // и так написано в карточке «ПИТАНИЕ» крупно, и на самой кнопке — «Отключить
-                // питание» значит, что оно включено. Третья надпись о том же отъедала строку у
-                // экрана, где место дорого. Отказы остаются: о них не догадаешься по виду.
-                status.Text = "";
-                Plain(status, ThemeColors.Muted);
+                // питание» значит, что оно включено. Третья надпись о том же отъедала место у
+                // экрана. Отказы остаются: о них не догадаешься по виду.
+                bar.Hide();
                 break;
             case WriteOutcome.Rejected:
-                status.Text = "прибор отверг команду питания";
-                Emphasize(status);
-                HideLater(status, FailureLifetime);
+                bar.Show("прибор отверг команду питания", MessageSeverity.Error);
                 break;
             case WriteOutcome.NoResponse:
-                status.Text = "нет ответа от прибора";
-                Emphasize(status);
-                HideLater(status);
+                bar.Show("нет ответа от прибора", MessageSeverity.Error);
                 break;
         }
     }
 
     /// <summary>Удержание кнопки питания прервано — отпустили раньше срока, палец ушёл за
     /// пределы, либо связь оборвалась (TZ §5/§6: «отменено — питание не менялось»). Не неудача
-    /// записи: прибор вообще не тронут, поэтому цвет спокойный (<c>Muted</c>), без фона.</summary>
-    public static void ShowHoldCancelled(TextView status)
-    {
-        status.Text = "отпущено раньше времени — питание не менялось, удерживайте кнопку до конца заливки";
-        Plain(status, ThemeColors.Muted);
-    }
+    /// записи: прибор вообще не тронут, поэтому род — сведения, не отказ.</summary>
+    public static void ShowHoldCancelled(MessageBar bar) =>
+        bar.Show("отпущено раньше времени — питание не менялось, удерживайте кнопку до конца заливки", MessageSeverity.Info);
 
     /// <summary>Универсальный итог записи — для полей вне TZ-main-screen.md §6 (десять служебных
     /// ручек «Ещё настроек», калибровки и т.п.): без формулировки под конкретное поле, но с тем же
@@ -234,23 +239,10 @@ public static class WriteFeedback
         return string.Join(", ", parts);
     }
 
-    /// <summary>Стилизация готовой сводной строки — тот же закон заметности: «применено» тихим
-    /// цветом, всё прочее — жирным на цветном фоне.</summary>
-    /// <param name="anyRejected">Хотя бы одна уставка отвергнута прибором явно (не «нет ответа») —
-    /// такая строка живёт дольше: отказ важнее и его могли не застать. Но и она уходит.</param>
-    public static void ShowSummary(TextView status, string text, bool allAccepted, bool anyRejected)
-    {
-        status.Text = text;
-        if (allAccepted)
-        {
-            Plain(status, ThemeColors.Good);
-            HideLater(status);
-            return;
-        }
-
-        Emphasize(status);
-        HideLater(status, anyRejected ? FailureLifetime : SoftLifetime);
-    }
+    /// <summary>Готовая сводная строка на полосе сообщений — успех гаснет сам, любой отказ (хоть
+    /// одна уставка не принята) держится, пока по полосе не нажмут (план 1.1 §2.1).</summary>
+    public static void ShowSummary(MessageBar bar, string text, bool allAccepted) =>
+        bar.Show(text, allAccepted ? MessageSeverity.Success : MessageSeverity.Error);
 
     /// <summary>
     /// Подсветка поля вводом: число красное, когда явно выходит за предел, который назвал сам
@@ -279,6 +271,38 @@ public static class WriteFeedback
         input.AddTextChangedListener(new SimpleTextWatcher(Apply));
         Apply();
         return Apply;
+    }
+
+    /// <summary>Токены «ещё живой перекраски» кнопки — тот же приём, что у <see cref="HideLater"/>
+    /// (сравнение с захваченным значением, не самим таймером): повторный клик по кнопке в пределах
+    /// <see cref="SoftLifetime"/> не должен погасить свежий цвет по будильнику старого клика.
+    /// <c>ConditionalWeakTable</c>, а не обычный словарь — кнопки экрана не должны жить в статике
+    /// дольше самого экрана.</summary>
+    private static readonly ConditionalWeakTable<Button, object> FlashTokens = new();
+
+    /// <summary>
+    /// Подсветка кнопки «Записать» исходом записи (план 1.1 §1.2) — принято зелёным, отвергнуто
+    /// (и «нет ответа» тем же цветом — третьего решения владелец для кнопки не просил) красным,
+    /// на <see cref="SoftLifetime"/>, потом обратно. Цвет — роль <see cref="ThemeColors.Good"/> /
+    /// <see cref="ThemeColors.Warn"/>, не литерал; таймер общий с полосой сообщений
+    /// (<see cref="MessageBar"/>) — план просил одну механику на обе задачи, не две похожие.
+    /// <para>
+    /// Кнопка остаётся нажимаемой всё это время: цвет — сообщение об исходе, а не запрет
+    /// (владелец 14.08.2026, тот же принцип, что у <see cref="WatchDeviceLimit"/>).
+    /// </para>
+    /// </summary>
+    public static void FlashButton(Button button, WriteOutcome outcome)
+    {
+        if (button.Background is not GradientDrawable bg) return; // ViewFactory.ChipButton — единственный фон кнопок здесь
+        bg.SetColor(outcome == WriteOutcome.Accepted ? ThemeColors.Good(button.Context!) : ThemeColors.Warn(button.Context!));
+
+        object token = new();
+        FlashTokens.AddOrUpdate(button, token);
+        button.PostDelayed(() =>
+        {
+            if (FlashTokens.TryGetValue(button, out var current) && ReferenceEquals(current, token))
+                bg.SetColor(ViewFactory.CardBackground);
+        }, (long)SoftLifetime.TotalMilliseconds);
     }
 
     /// <summary>Android просит полный <c>ITextWatcher</c> ради одного нужного колбэка —

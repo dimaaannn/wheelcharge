@@ -22,7 +22,8 @@ namespace WheelCharge.Droid;
 /// <see cref="Ui.Droid.ChargerSession.ConnectionChanged"/>, когда снова станет видимым.
 /// </para>
 /// </summary>
-[Activity(Label = "WheelCharge — подключение", ScreenOrientation = ScreenOrientation.Portrait)]
+[Activity(Label = "WheelCharge — подключение", ScreenOrientation = ScreenOrientation.Portrait,
+    WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed class ConnectionActivity : Activity
 {
     private static readonly TimeSpan ScanWindow = TimeSpan.FromSeconds(15);
@@ -235,8 +236,16 @@ public sealed class ConnectionActivity : Activity
         _devicesLayout = ViewFactory.VerticalLayout(this);
         content.AddView(_devicesLayout);
 
-        var root = new ScrollView(this);
-        root.AddView(content);
+        var scroll = new ScrollView(this);
+        scroll.AddView(content);
+
+        // Корень экрана — контейнер вокруг прокрутки, а не сама прокрутка (план 1.1 §1.1, тот же
+        // приём, что на «Ещё настройках»): паддинг от EdgeToEdge достаётся контейнеру и уменьшает
+        // высоту прокрутки, и та сама доскроллит к полю пароля из-под клавиатуры. Паддинг на самой
+        // прокрутке этого не даёт — её высота остаётся прежней.
+        var root = new FrameLayout(this);
+        root.AddView(scroll, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent));
         return root;
     }
 }

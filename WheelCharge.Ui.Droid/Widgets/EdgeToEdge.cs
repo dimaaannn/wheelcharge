@@ -1,8 +1,11 @@
-﻿using Android.App;
+﻿using System.Collections.Generic;
+using Android.App;
 using Android.Views;
 using AndroidX.Core.View;
 
 namespace WheelCharge.Ui.Droid.Widgets;
+
+using Insets = AndroidX.Core.Graphics.Insets;
 
 /// <summary>
 /// Приложение во весь экран (владелец 13.08.2026, замечание 1) — приём и часть кода перенесены из
@@ -41,18 +44,62 @@ public static class EdgeToEdge
             bars.AppearanceLightStatusBars = false;
 
         int left = root.PaddingLeft, top = root.PaddingTop, right = root.PaddingRight, bottom = root.PaddingBottom;
-        ViewCompat.SetOnApplyWindowInsetsListener(root, new Listener(left, top, right, bottom));
+
+        // Клавиатура и её плавность — один хозяин на оба рычага (план 1.1 §1.1, пути B3+B4; владелец
+        // 14.08.2026: «штатная механика инсетов, не костыль»). Почему именно один объект, а не
+        // слушатель и колбэк порознь: система шлёт обычные инсеты УЖЕ КОНЕЧНЫМИ в самом начале жеста,
+        // а кадры анимации идут после —два независимых обработчика дали бы скачок в конечное
+        // положение, откат к начальному и лишь затем плавный ход. Поэтому пока анимация идёт,
+        // слушатель клавиатуру не считает (её ведёт OnProgress), а по концу пересчитывает всё разом.
+        var keyboard = new InsetsHost(root, left, top, right, bottom);
+        ViewCompat.SetOnApplyWindowInsetsListener(root, keyboard);
+
+        // DispatchModeStop — раздачу кадров детям не заводим, весь корень уже под одним хозяином.
+        // На Android 9/10 система кадров анимации инсетов не шлёт вовсе: там сработает только
+        // слушатель, и клавиатура придёт одним скачком. Это факт тех платформ, а не пропущенный путь.
+        ViewCompat.SetWindowInsetsAnimationCallback(root, keyboard);
     }
 
-    private sealed class Listener(int left, int top, int right, int bottom) : Java.Lang.Object, IOnApplyWindowInsetsListener
+    private static int Bars => WindowInsetsCompat.Type.SystemBars();
+
+    /// <summary>
+    /// Хозяин инсетов корня: и обычных, и тех, что приходят кадрами во время анимации клавиатуры.
+    /// </summary>
+    private sealed class InsetsHost(View view, int left, int top, int right, int bottom)
+        : WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener
     {
+        /// <summary>Клавиатура сейчас едет — её высоту ведёт <see cref="OnProgress"/>, не слушатель.</summary>
+        private bool _animating;
+
         public WindowInsetsCompat? OnApplyWindowInsets(View? v, WindowInsetsCompat? insets)
         {
-            if (v is null || insets is null) return insets;
-
-            var bars = insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout())!;
-            v.SetPadding(left + bars.Left, top + bars.Top, right + bars.Right, bottom + bars.Bottom);
+            if (insets is not null) Apply(insets, withIme: !_animating);
             return insets;
+        }
+
+        public override void OnPrepare(WindowInsetsAnimationCompat? animation) => _animating = true;
+
+        public override WindowInsetsCompat? OnProgress(WindowInsetsCompat? insets, IList<WindowInsetsAnimationCompat>? runningAnimations)
+        {
+            if (insets is not null) Apply(insets, withIme: true);
+            return insets;
+        }
+
+        public override void OnEnd(WindowInsetsAnimationCompat? animation)
+        {
+            _animating = false;
+            // Последний кадр анимации не обязан совпасть с конечным состоянием окна, а новых
+            // обычных инсетов после конца жеста никто не пришлёт — просим их сами.
+            view.RequestApplyInsets();
+        }
+
+        private void Apply(WindowInsetsCompat insets, bool withIme)
+        {
+            int mask = Bars | WindowInsetsCompat.Type.DisplayCutout();
+            if (withIme) mask |= WindowInsetsCompat.Type.Ime();
+
+            var pad = insets.GetInsets(mask)!;
+            view.SetPadding(left + pad.Left, top + pad.Top, right + pad.Right, pad.Bottom + bottom);
         }
     }
 }

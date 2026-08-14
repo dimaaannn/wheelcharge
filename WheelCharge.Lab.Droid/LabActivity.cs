@@ -3,6 +3,7 @@ using Android.Graphics;
 using Android.OS;
 using Android.Views;
 using Android.Widget;
+using WheelCharge.App.Charging;
 using WheelCharge.Lab.Droid.Simulation;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
@@ -15,7 +16,10 @@ namespace WheelCharge.Lab.Droid;
 /// те же самые классы, что в бою (<c>WheelCharge.Ui.Droid.Screens</c>), а не их подобие: стенд, в
 /// котором вёрстка своя, врёт ровно там, где на него положились.
 /// </summary>
-[Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait)]
+// AdjustResize — то же, что и у боевого MoreSetpointsActivity (план 1.1 §1.1): стенд обязан вести
+// себя как бой на Android 9/10, иначе он ровно там, где нужнее всего, соврёт.
+[Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait,
+    WindowSoftInputMode = SoftInput.AdjustResize)]
 public sealed class LabActivity : Activity
 {
     private static readonly string[] ScreenNames = ["Главный", "График во весь экран", "Ещё настройки", "Показания", "Лог", "Поиск прибора"];
@@ -37,6 +41,11 @@ public sealed class LabActivity : Activity
     private int _screenIndex;
     private int _widthDp;
     private bool _started;
+
+    /// <summary>Стендовый двойник <c>PasswordStore.stopped_by_user</c> — прибор на стенде один и
+    /// известен всегда, а этот флаг демонстрирует ту же развилку кнопки связи, что и в бою (план
+    /// 1.1 §1.3): ставит «Отключиться» из меню, снимает выбор устройства в выдуманном поиске.</summary>
+    private bool _stoppedByUser;
 
     protected override void OnCreate(Bundle? savedInstanceState)
     {
@@ -252,6 +261,10 @@ public sealed class LabActivity : Activity
             ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(this, 58));
         device.Click += (_, _) =>
         {
+            // Выбор устройства в поиске — тот же жест, что ConnectionActivity.SaveDevice в бою:
+            // снимает «отключено пользователем» (план 1.1 §1.3, шаг 6 — «выбор прибора в поиске
+            // снимает флаг»).
+            _stoppedByUser = false;
             _session.Connect();
             RefreshLinkButton();
             ShowScreen(0);
@@ -285,16 +298,23 @@ public sealed class LabActivity : Activity
         // берётся не из воздуха.
         public void OpenConnection() => lab.ShowScreen(5);
 
+        // Прибор на стенде известен всегда (он один и выдуманный) — развилка кнопки зависит
+        // только от «ушли сами», как и в бою (ReconnectPolicy.ForButton, план 1.1 §1.3).
+        public ReconnectAction ReconnectAction => ReconnectPolicy.ForButton(hasSavedDevice: true, lab._stoppedByUser);
+
         /// <summary>Возврат к тому же прибору — на стенде это просто «связь снова есть»: искать
-        /// нечего, прибор один и тот же (владелец 14.08.2026).</summary>
+        /// нечего, прибор один и тот же (владелец 14.08.2026). Отключались сами — тот же путь, что
+        /// и без сохранённого прибора: поиск, не мгновенная связь.</summary>
         public void Reconnect()
         {
+            if (ReconnectAction == ReconnectAction.Search) { lab.ShowScreen(5); return; }
             lab._session.Connect();
             lab.RefreshLinkButton();
         }
 
         public void Disconnect()
         {
+            lab._stoppedByUser = true;
             lab._session.Drop();
             lab.RefreshLinkButton();
         }

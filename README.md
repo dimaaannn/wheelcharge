@@ -100,10 +100,13 @@ dotnet test WheelCharge.App.Tests -c Release
 | [API-SPLIT.md](docs/API-SPLIT.md) | Два лица API: общий `Charger` и служебный `Charger.Service` |
 | [FIELD-MAP-CONFIG.md](docs/FIELD-MAP-CONFIG.md) · [FIELD-MAP-VALUES.md](docs/FIELD-MAP-VALUES.md) | Карты полей: что за число в каком байте |
 | [WHEEL-PACKS.md](docs/WHEEL-PACKS.md) | Пакеты моноколёс: ряды банок, параллели, ёмкости |
+| [APP-DESIGN.md](docs/APP-DESIGN.md) | Проект экранов: что где стоит и почему; §8 — правило «у окна есть хозяин» |
 | [REVERSE_NOTES.md](docs/REVERSE_NOTES.md) | Как протокол разбирался и чем это подтверждено |
 | [release.md](docs/release.md) · [github-setup.md](docs/github-setup.md) | Порядок выпуска; где заводить ключи и секреты |
 | [testing-on-device.md](docs/testing-on-device.md) | Как проверять на телефоне: стенд, команды, мера проверки |
 | [plan-power-safety.md](docs/plan-power-safety.md) | План: когда уставку писать под питанием, а когда обесточивать |
+| [plan-1.1.md](docs/plan-1.1.md) | План 1.1: клавиатура, обратная связь, переподключение, сообщения, проценты |
+| [research-keyboard.md](docs/research-keyboard.md) | Разведка к работе 1.1: как борются с клавиатурой под edge-to-edge и во что это обойдётся у нас |
 | [archive/](docs/archive/) | Доки, сыгравшие свою роль, — с шапкой о том, чем были полезны |
 
 Что менялось по версиям — [CHANGELOG.md](CHANGELOG.md). Правила работы в этом репозитории

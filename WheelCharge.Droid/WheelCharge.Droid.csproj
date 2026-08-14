@@ -13,8 +13,8 @@
 
     <ApplicationTitle>WheelCharge</ApplicationTitle>
     <ApplicationId>com.wheelcharge.droid</ApplicationId>
-    <ApplicationVersion>1</ApplicationVersion>
-    <ApplicationDisplayVersion>1.0.0</ApplicationDisplayVersion>
+    <ApplicationVersion>2</ApplicationVersion>
+    <ApplicationDisplayVersion>1.0.1</ApplicationDisplayVersion>
 
     <!-- Проверка включённых служб геолокации перед сканом (Android ≤11) хочет 28 — та же причина,
          что у WheelTalk.Droid. -->
