@@ -54,7 +54,11 @@ public sealed class SimulatedCharger : IChargerDevice
         Set(ConfigFields.TempProtect, 70f);
         Set(ConfigFields.FanBoost, 45f);
         Set(ConfigFields.FanMaxSpeed, 60f);
-        Set(ConfigFields.MaxVoltage, 134.4f);
+        // Потолок как у настоящего прибора владельца (120–170 В, слово владельца 14.08.2026):
+        // приборов много и диапазоны у них разные, но стенд должен изображать правдоподобный, а
+        // не самый узкий — иначе набор «Sherman L» из коробки на стенде всегда отвергается, и
+        // демонстрация показывает отказ вместо работы.
+        Set(ConfigFields.MaxVoltage, 170f);
         Set(ConfigFields.MaxCurrentSingle, 8f);
         Set(ConfigFields.MaxPower, 1800f);
         SetString(ConfigFields.BleName, "GULI-LAB", 23);

@@ -49,6 +49,15 @@ public sealed class PowerHoldButton : FrameLayout
     private ValueAnimator? _animator;
     private bool _holding;
     private bool _downInside;
+
+    /// <summary>
+    /// Удержание этого касания уже отправило команду. Палец при этом ещё на кнопке, и его
+    /// отпускание не должно считаться новым нажатием: пока держали, прибор успел включиться, и
+    /// прежний код читал отпускание как тап по ВКЛЮЧЁННОМУ прибору — то есть выключал его
+    /// обратно (найдено владельцем 14.08.2026). Признак живёт до конца жеста и сбрасывается
+    /// следующим касанием.
+    /// </summary>
+    private bool _actionSent;
     private bool? _powerOn;
 
     public PowerHoldButton(Context ctx) : base(ctx)
@@ -99,6 +108,7 @@ public sealed class PowerHoldButton : FrameLayout
         {
             case MotionEventActions.Down:
                 _downInside = true;
+                _actionSent = false;
                 if (!on) StartHold();
                 return true;
 
@@ -112,6 +122,13 @@ public sealed class PowerHoldButton : FrameLayout
                 return true;
 
             case MotionEventActions.Up:
+                if (_actionSent)
+                {
+                    // Команда уже ушла удержанием — отпускание ничего не значит.
+                    _actionSent = false;
+                    _downInside = false;
+                    return true;
+                }
                 if (on)
                 {
                     if (_downInside) TapTriggered?.Invoke();
@@ -156,6 +173,7 @@ public sealed class PowerHoldButton : FrameLayout
             if (progress >= 1f && _holding)
             {
                 _holding = false;
+                _actionSent = true;   // палец ещё на кнопке — её отпускание больше не действие
                 _surface.Progress = 0f;
                 UpdateCaption();
                 HoldCompleted?.Invoke();

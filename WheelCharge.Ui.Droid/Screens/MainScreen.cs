@@ -789,11 +789,6 @@ public sealed class MainScreen
         _connectedPanel.AddView(BuildGraphCard());
         _connectedPanel.AddView(BuildTiles());
 
-        _writeStatus = ViewFactory.Label(_activity, "", 11);
-        _writeStatus.Visibility = ViewStates.Gone;
-        _connectedPanel.AddView(_writeStatus);
-
-
         content.AddView(_connectedPanel);
 
         // Кнопка питания прибита к нижней кромке и не уезжает с прокруткой (владелец 14.08.2026):
@@ -806,21 +801,37 @@ public sealed class MainScreen
         };
         scroll.AddView(content);
 
+        // Строка ответа прибора прибита к низу ВМЕСТЕ с кнопкой, а не живёт в прокрутке. Раньше
+        // она стояла под плитками, и на длинном экране её было не видно без прокрутки: человек
+        // нажимал набор, ответ приходил за кадром, и выглядело это как «кнопка не работает»
+        // (владелец 14.08.2026 — именно так и выглядело). Ответ обязан быть там же, где палец.
+        _writeStatus = ViewFactory.Label(_activity, "", 11);
+        _writeStatus.Visibility = ViewStates.Gone;
+
+        var bottom = new LinearLayout(_activity) { Orientation = Orientation.Vertical };
+        bottom.LayoutParameters = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.WrapContent, GravityFlags.Bottom);
+        bottom.AddView(_writeStatus);
+
         var pinned = BuildPowerButton();
-        pinned.LayoutParameters = new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(_activity, 58), GravityFlags.Bottom);
+        pinned.LayoutParameters = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(_activity, 58));
+        bottom.AddView(pinned);
 
         var root = new FrameLayout(_activity);
         root.AddView(scroll);
-        root.AddView(pinned);
+        root.AddView(bottom);
 
         // Запас снизу считается ОТ САМОЙ КНОПКИ, а не числом «примерно с кнопку»: высота у неё
         // задана в dp, но полей и инсетов вокруг она не знает, а разойтись им ничего не мешает.
         // Без запаса последняя карточка навсегда остаётся наполовину под кнопкой — прокрутка
         // доходит до конца, а конца не видно.
-        pinned.LayoutChange += (_, e) =>
+        // Запас считается от всей нижней полки: появилась строка ответа — запас вырос, ушла —
+        // уменьшился. Иначе строка накрывала бы последнюю карточку ровно в тот миг, когда её
+        // читают.
+        bottom.LayoutChange += (_, e) =>
         {
-            int need = pinned.Height + (int)ViewFactory.Dp(_activity, 8);
+            int need = bottom.Height + (int)ViewFactory.Dp(_activity, 8);
             if (scroll.PaddingBottom != need)
                 scroll.SetPadding(scroll.PaddingLeft, scroll.PaddingTop, scroll.PaddingRight, need);
         };
