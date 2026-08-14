@@ -84,12 +84,6 @@ public sealed class MainScreen
     private TextView _tileMainsCurrent = null!;
     private TextView _tileFrequency = null!;
 
-    // ---- блок 6 — кнопки уставок ----
-    private View _voltageButton = null!;
-    private TextView _voltageButtonValue = null!;
-    private View _currentButton = null!;
-    private TextView _currentButtonValue = null!;
-
     // ---- блок 7 — статус последней записи (одна строка на весь экран, а не по полю) ----
     private TextView _writeStatus = null!;
 
@@ -168,8 +162,6 @@ public sealed class MainScreen
 
         // Все элементы записи блокируются при обрыве (TZ §10) — нажатие не должно тихо зависнуть в
         // ожидании таймаута, которого не будет. Навигация (переходы на другие экраны) не входит.
-        _voltageButton.Enabled = connected;
-        _currentButton.Enabled = connected;
         _powerButton.Enabled = connected;
         foreach (var b in _presetButtons.Values) b.Enabled = connected;
     }
@@ -311,10 +303,6 @@ public sealed class MainScreen
     private void RenderSetpointButtons(HwscConfig? config)
     {
         var color = ThemeColors.ChartCurrent(_activity);
-        _voltageButtonValue.Text = FormatField(ConfigFields.OutputVoltage, config);
-        _voltageButtonValue.SetTextColor(color);
-        _currentButtonValue.Text = FormatField(ConfigFields.OutputCurrent, config);
-        _currentButtonValue.SetTextColor(color);
     }
 
     private static string FormatField(ConfigField field, HwscConfig? config) =>
@@ -345,53 +333,6 @@ public sealed class MainScreen
 
     // ------------------------------------------------------------- задание напряжения/тока (TZ §9)
 
-    private void OnSetVoltageClicked() => ShowSetpointDialog(
-        "Напряжение зарядки, В", ConfigFields.OutputVoltage, "В", "напряжения", "напряжение: запись…",
-        (value, ct) => _session.SetVoltageAsync(value, ct),
-        v => $"напряжение задано {v.ToString("0.00", CultureInfo.InvariantCulture)} В");
-
-    private void OnSetCurrentClicked() => ShowSetpointDialog(
-        "Ток зарядки, А", ConfigFields.OutputCurrent, "А", "тока", "ток: запись…",
-        (value, ct) => _session.SetCurrentAsync(value, ct),
-        v => $"ток задан {v.ToString("0.00", CultureInfo.InvariantCulture)} А");
-
-    private void ShowSetpointDialog(string title, ConfigField field, string unit, string subjectGenitive, string pendingText,
-        Func<float, CancellationToken, Task<WriteResult>> write, Func<float, string> acceptedTextFor)
-    {
-        var config = _session.LastConfig;
-        float current = ConfigValue.TryRead(field, config) ?? 0f;
-
-        var container = ViewFactory.VerticalLayout(_activity);
-        container.AddView(ViewFactory.Label(_activity, config is null ? "в приборе пока нет данных" :
-            $"в приборе сейчас {current.ToString("0.00", CultureInfo.InvariantCulture)} {unit}"));
-
-        var input = new EditText(_activity)
-        {
-            InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned,
-            Text = current.ToString("0.00", CultureInfo.InvariantCulture),
-            Hint = unit,
-        };
-        input.SetSelectAllOnFocus(true);
-        container.AddView(input);
-
-        new AlertDialog.Builder(_activity)!
-            .SetTitle(title)!
-            .SetView(container)!
-            .SetNegativeButton("Отмена", (EventHandler<DialogClickEventArgs>)null!)!
-            .SetPositiveButton("Записать", (_, _) => OnSetpointConfirmed(input, write, pendingText, subjectGenitive, acceptedTextFor))!
-            .Show();
-    }
-
-    /// <summary>
-    /// Уставки напряжения и тока одним диалогом — тап по карточке «ПИТАНИЕ» (владелец
-    /// 14.08.2026). Пишутся <b>двумя обменами подряд</b>, как и набор: прибор принимает по одному
-    /// значению, и обрыв ровно между ними — обычное дело, а не редкость. Поэтому итог
-    /// собирается тем же путём, что у набора, и говорит, что именно прошло, а что нет.
-    /// <para>
-    /// Не тронутое человеком не пишется вовсе: перезапись тем же числом — лишний обмен с
-    /// прибором и лишняя строка в его журнале.
-    /// </para>
-    /// </summary>
     private void ShowBothSetpointsDialog()
     {
         var config = _session.LastConfig;
@@ -457,20 +398,6 @@ public sealed class MainScreen
         string text = WriteFeedback.SummarizeSetpoints(results);
         bool allOk = results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
         WriteFeedback.ShowSummary(_writeStatus, text, allOk);
-    }
-
-    private async void OnSetpointConfirmed(EditText input, Func<float, CancellationToken, Task<WriteResult>> write,
-        string pendingText, string subjectGenitive, Func<float, string> acceptedTextFor)
-    {
-        if (!float.TryParse(input.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value))
-        {
-            WriteFeedback.ShowInputError(_writeStatus);
-            return;
-        }
-
-        WriteFeedback.ShowPending(_writeStatus, pendingText);
-        var outcome = await WriteFeedback.ExecuteAsync(ct => write(value, ct), CancellationToken.None, WriteTimeout);
-        WriteFeedback.ShowSetpointOutcome(_writeStatus, outcome, acceptedTextFor(value), subjectGenitive);
     }
 
     // ------------------------------------------------------------- быстрые наборы (TZ §8)
@@ -722,16 +649,22 @@ public sealed class MainScreen
 
     private void OnMenuClicked()
     {
+        // Всё, что уводит с главного экрана, живёт здесь (владелец 14.08.2026): прежняя строка
+        // «Ещё уставки · показания · лог» внизу занимала место под кнопкой питания и звалась
+        // телеграфно. Имена теперь полные — пункт меню читают один раз и должны понять с первого.
+        //
         // «Новый набор» — единственное, чего долгим тапом не сделать: тапать не по чему, пока
         // набора нет. Правка и удаление живут долгим тапом по самому набору.
-        string[] items = ["Новый набор", "Лог", "Отключиться"];
+        string[] items = ["Настройки прибора", "Показания прибора", "Журнал обмена", "Новый набор", "Отключиться"];
         new AlertDialog.Builder(_activity)!
             .SetItems(items, (_, e) =>
             {
                 switch (e.Which)
                 {
-                    case 0: ShowPresetEditorDialog(null); break;
-                    case 1: _host.OpenLog(); break;
+                    case 0: _host.OpenMoreSetpoints(); break;
+                    case 1: _host.OpenReadings(); break;
+                    case 2: _host.OpenLog(); break;
+                    case 3: ShowPresetEditorDialog(null); break;
                     default: OnDisconnectClicked(); break;
                 }
             })!
@@ -783,19 +716,43 @@ public sealed class MainScreen
         _connectedPanel.AddView(BuildPowerCard());
         _connectedPanel.AddView(BuildGraphCard());
         _connectedPanel.AddView(BuildTiles());
-        _connectedPanel.AddView(BuildSetpointButtons());
 
         _writeStatus = ViewFactory.Label(_activity, "", 11);
         _writeStatus.Visibility = ViewStates.Gone;
         _connectedPanel.AddView(_writeStatus);
 
-        _connectedPanel.AddView(BuildTransitionRow());
-        _connectedPanel.AddView(BuildPowerButton());
 
         content.AddView(_connectedPanel);
 
-        var root = new ScrollView(_activity);
-        root.AddView(content);
+        // Кнопка питания прибита к нижней кромке и не уезжает с прокруткой (владелец 14.08.2026):
+        // это единственное действие, ради которого к телефону тянутся не глядя, и искать его
+        // прокруткой у розетки — плохая шутка.
+        var scroll = new ScrollView(_activity)
+        {
+            LayoutParameters = new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MatchParent, ViewGroup.LayoutParams.MatchParent),
+        };
+        scroll.AddView(content);
+
+        var pinned = BuildPowerButton();
+        pinned.LayoutParameters = new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(_activity, 58), GravityFlags.Bottom);
+
+        var root = new FrameLayout(_activity);
+        root.AddView(scroll);
+        root.AddView(pinned);
+
+        // Запас снизу считается ОТ САМОЙ КНОПКИ, а не числом «примерно с кнопку»: высота у неё
+        // задана в dp, но полей и инсетов вокруг она не знает, а разойтись им ничего не мешает.
+        // Без запаса последняя карточка навсегда остаётся наполовину под кнопкой — прокрутка
+        // доходит до конца, а конца не видно.
+        pinned.LayoutChange += (_, e) =>
+        {
+            int need = pinned.Height + (int)ViewFactory.Dp(_activity, 8);
+            if (scroll.PaddingBottom != need)
+                scroll.SetPadding(scroll.PaddingLeft, scroll.PaddingTop, scroll.PaddingRight, need);
+        };
+
         return root;
     }
 
@@ -984,86 +941,10 @@ public sealed class MainScreen
         return card;
     }
 
-    // ---- блок 6 ----
-    private View BuildSetpointButtons()
-    {
-        _voltageButton = BuildSetpointButton("Напряжение", out _voltageButtonValue);
-        _voltageButton.Click += (_, _) => OnSetVoltageClicked();
-
-        _currentButton = BuildSetpointButton("Ток", out _currentButtonValue);
-        _currentButton.Click += (_, _) => OnSetCurrentClicked();
-
-        return ViewFactory.EqualRow(_activity, 8, _voltageButton, _currentButton);
-    }
-
-    /// <summary>Кнопка уставки — подпись поля слева, текущая уставка справа синим (TZ §9):
-    /// подпись и значение — разные <see cref="TextView"/> внутри кликабельной карточки
-    /// (радиус 12dp), не готовый текст одной кнопки — иначе цвет значения не отличался бы от
-    /// цвета подписи. Ширину/зазор в ряду проставляет <see cref="ViewFactory.EqualRow"/>, здесь
-    /// отступы карточки не трогаются (см. довод в <see cref="BuildTile"/>).</summary>
-    private LinearLayout BuildSetpointButton(string label, out TextView valueView)
-    {
-        var container = ViewFactory.Card(_activity, 12f);
-        container.Orientation = Orientation.Horizontal;
-        container.Clickable = true;
-        container.Focusable = true;
-
-        var labelView = ViewFactory.Label(_activity, label, 14);
-        labelView.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
-        container.AddView(labelView);
-
-        valueView = ViewFactory.Label(_activity, "—", 14);
-        valueView.SetTypeface(valueView.Typeface, TypefaceStyle.Bold);
-        container.AddView(valueView);
-
-        return container;
-    }
-
-    // ---- блок 8 ----
-    private View BuildTransitionRow()
-    {
-        var row = ViewFactory.HorizontalLayout(_activity);
-        row.AddView(ViewFactory.Label(_activity, "Ещё "));
-
-        var setpoints = ViewFactory.Label(_activity, "уставки", 14);
-        setpoints.SetTextColor(ThemeColors.Muted(_activity));
-        setpoints.Clickable = true;
-        setpoints.Click += (_, _) => _host.OpenMoreSetpoints();
-        row.AddView(setpoints);
-
-        row.AddView(ViewFactory.Label(_activity, " · "));
-
-        var readings = ViewFactory.Label(_activity, "показания", 14);
-        readings.SetTextColor(ThemeColors.Muted(_activity));
-        readings.Clickable = true;
-        readings.Click += (_, _) => _host.OpenReadings();
-        row.AddView(readings);
-
-        row.AddView(ViewFactory.Label(_activity, " · "));
-
-        var log = ViewFactory.Label(_activity, "лог", 14);
-        log.SetTextColor(ThemeColors.Muted(_activity));
-        log.Clickable = true;
-        log.Click += (_, _) => _host.OpenLog();
-        row.AddView(log);
-
-        var arrow = ViewFactory.Label(_activity, " ›");
-        arrow.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
-        arrow.Gravity = GravityFlags.Right;
-        row.AddView(arrow);
-
-        return row;
-    }
-
     // ---- блок 9 ----
-    private View BuildPowerButton()
+    private PowerHoldButton BuildPowerButton()
     {
-        _powerButton = new PowerHoldButton(_activity)
-        {
-            LayoutParameters = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MatchParent, (int)ViewFactory.Dp(_activity, 58)),
-        };
-        var lp = (LinearLayout.LayoutParams)_powerButton.LayoutParameters;
-        lp.TopMargin = (int)ViewFactory.Dp(_activity, 20);
+        _powerButton = new PowerHoldButton(_activity);
         _powerButton.HoldCompleted += OnPowerHoldCompleted;
         _powerButton.TapTriggered += OnPowerTapTriggered;
         _powerButton.HoldCancelled += OnPowerHoldCancelled;
