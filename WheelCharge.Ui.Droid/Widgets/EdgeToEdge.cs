@@ -44,44 +44,62 @@ public static class EdgeToEdge
             bars.AppearanceLightStatusBars = false;
 
         int left = root.PaddingLeft, top = root.PaddingTop, right = root.PaddingRight, bottom = root.PaddingBottom;
-        ViewCompat.SetOnApplyWindowInsetsListener(root, new Listener(left, top, right, bottom));
 
-        // Плавное следование за клавиатурой (план 1.1 §1.1, путь B4 — владелец 14.08.2026: «штатная
-        // механика инсетов, не костыль»). Без колбэка паддинг из Listener приходит только на старте
-        // и в конце жеста, и экран режется скачком; WindowInsetsAnimationCompat даёт промежуточные
-        // кадры между тем же стартовым и конечным инсетом. DispatchModeStop — раздачу детям не
-        // заводим, весь корень уже под одним слушателем (капкан разведки «один рычаг — одному
-        // хозяину»). На Android 9/10 система кадров анимации инсетов не шлёт вовсе — там сработает
-        // только Listener, и клавиатура придёт одним скачком; это факт платформы этих версий, а не
-        // пропущенный путь.
-        ViewCompat.SetWindowInsetsAnimationCallback(root, new AnimationCallback(root, left, top, right, bottom));
+        // Клавиатура и её плавность — один хозяин на оба рычага (план 1.1 §1.1, пути B3+B4; владелец
+        // 14.08.2026: «штатная механика инсетов, не костыль»). Почему именно один объект, а не
+        // слушатель и колбэк порознь: система шлёт обычные инсеты УЖЕ КОНЕЧНЫМИ в самом начале жеста,
+        // а кадры анимации идут после —два независимых обработчика дали бы скачок в конечное
+        // положение, откат к начальному и лишь затем плавный ход. Поэтому пока анимация идёт,
+        // слушатель клавиатуру не считает (её ведёт OnProgress), а по концу пересчитывает всё разом.
+        var keyboard = new InsetsHost(root, left, top, right, bottom);
+        ViewCompat.SetOnApplyWindowInsetsListener(root, keyboard);
+
+        // DispatchModeStop — раздачу кадров детям не заводим, весь корень уже под одним хозяином.
+        // На Android 9/10 система кадров анимации инсетов не шлёт вовсе: там сработает только
+        // слушатель, и клавиатура придёт одним скачком. Это факт тех платформ, а не пропущенный путь.
+        ViewCompat.SetWindowInsetsAnimationCallback(root, keyboard);
     }
 
-    private static Insets Mask(WindowInsetsCompat insets) =>
-        insets.GetInsets(WindowInsetsCompat.Type.SystemBars() | WindowInsetsCompat.Type.DisplayCutout() | WindowInsetsCompat.Type.Ime())!;
+    private static int Bars => WindowInsetsCompat.Type.SystemBars();
 
-    private sealed class Listener(int left, int top, int right, int bottom) : Java.Lang.Object, IOnApplyWindowInsetsListener
+    /// <summary>
+    /// Хозяин инсетов корня: и обычных, и тех, что приходят кадрами во время анимации клавиатуры.
+    /// </summary>
+    private sealed class InsetsHost(View view, int left, int top, int right, int bottom)
+        : WindowInsetsAnimationCompat.Callback(DispatchModeStop), IOnApplyWindowInsetsListener
     {
+        /// <summary>Клавиатура сейчас едет — её высоту ведёт <see cref="OnProgress"/>, не слушатель.</summary>
+        private bool _animating;
+
         public WindowInsetsCompat? OnApplyWindowInsets(View? v, WindowInsetsCompat? insets)
         {
-            if (v is null || insets is null) return insets;
-
-            var bars = Mask(insets);
-            v.SetPadding(left + bars.Left, top + bars.Top, right + bars.Right, bottom + bars.Bottom);
+            if (insets is not null) Apply(insets, withIme: !_animating);
             return insets;
         }
-    }
 
-    private sealed class AnimationCallback(View view, int left, int top, int right, int bottom)
-        : WindowInsetsAnimationCompat.Callback(WindowInsetsAnimationCompat.Callback.DispatchModeStop)
-    {
+        public override void OnPrepare(WindowInsetsAnimationCompat? animation) => _animating = true;
+
         public override WindowInsetsCompat? OnProgress(WindowInsetsCompat? insets, IList<WindowInsetsAnimationCompat>? runningAnimations)
         {
-            if (insets is null) return insets;
-
-            var bars = Mask(insets);
-            view.SetPadding(left + bars.Left, top + bars.Top, right + bars.Right, bottom + bars.Bottom);
+            if (insets is not null) Apply(insets, withIme: true);
             return insets;
+        }
+
+        public override void OnEnd(WindowInsetsAnimationCompat? animation)
+        {
+            _animating = false;
+            // Последний кадр анимации не обязан совпасть с конечным состоянием окна, а новых
+            // обычных инсетов после конца жеста никто не пришлёт — просим их сами.
+            view.RequestApplyInsets();
+        }
+
+        private void Apply(WindowInsetsCompat insets, bool withIme)
+        {
+            int mask = Bars | WindowInsetsCompat.Type.DisplayCutout();
+            if (withIme) mask |= WindowInsetsCompat.Type.Ime();
+
+            var pad = insets.GetInsets(mask)!;
+            view.SetPadding(left + pad.Left, top + pad.Top, right + pad.Right, pad.Bottom + bottom);
         }
     }
 }
