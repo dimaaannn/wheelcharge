@@ -2,6 +2,7 @@
 using Android.App;
 using Android.Content;
 using Android.Graphics;
+using Android.Graphics.Drawables;
 using Android.Text;
 using Android.Views;
 using Android.Widget;
@@ -362,12 +363,28 @@ public sealed class MainScreen
         currentInput.SetSelectAllOnFocus(true);
         container.AddView(currentInput);
 
-        new AlertDialog.Builder(_activity)!
+        // Красное число — пометка «похоже, прибор не примет» (владелец 14.08.2026), не запрет:
+        // предел берём из LimitsConfig (подтверждён для ТЕКУЩЕГО прибора, не унаследован от
+        // прежнего при переподключении к другому), делегатом — он мог смениться, пока диалог
+        // ещё открыт.
+        var recheckVoltageLimit = WriteFeedback.WatchDeviceLimit(voltageInput,
+            () => ConfigValue.TryRead(ConfigFields.MaxVoltage, _session.LimitsConfig));
+        var recheckCurrentLimit = WriteFeedback.WatchDeviceLimit(currentInput,
+            () => ConfigValue.TryRead(ConfigFields.MaxCurrentSingle, _session.LimitsConfig));
+        void OnConfigUpdatedWhileOpen(HwscConfig _)
+        {
+            recheckVoltageLimit();
+            recheckCurrentLimit();
+        }
+        _session.ConfigUpdated += OnConfigUpdatedWhileOpen;
+
+        var dialog = new AlertDialog.Builder(_activity)!
             .SetTitle("Уставки зарядки")!
             .SetView(container)!
             .SetNegativeButton("Отмена", (EventHandler<DialogClickEventArgs>)null!)!
             .SetPositiveButton("Записать", (_, _) => OnBothSetpointsConfirmed(voltageInput, currentInput, voltageNow, currentNow))!
             .Show();
+        dialog!.DismissEvent += (_, _) => _session.ConfigUpdated -= OnConfigUpdatedWhileOpen;
     }
 
     private async void OnBothSetpointsConfirmed(EditText voltageInput, EditText currentInput, float voltageWas, float currentWas)
@@ -403,7 +420,12 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizeSetpoints(results);
         bool allOk = results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk);
+        bool anyRejected = results.Any(r => r.Outcome == WriteOutcome.Rejected);
+        // Питание гасится по одному предсказанию (willCutPower, до всякого обмена с прибором) —
+        // запись напряжения теперь всегда доходит до прибора (ChargerSession больше не обрывает
+        // её сама), поэтому «погасили» и «прибор отверг» не спорят: обе части могут быть правдой
+        // разом, и фраза говорит обе.
+        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk, anyRejected);
     }
 
     // ------------------------------------------------------------- быстрые наборы (TZ §8)
@@ -460,6 +482,10 @@ public sealed class MainScreen
             while (pending.Count < PresetsPerRow) pending.Add(new View(_activity));
             AddPresetRow(pending);
         }
+
+        // Тот же проход, что и по каждому тику CONFIG — сразу после пересборки кнопок предел
+        // может быть уже известен (LimitsConfig пережил переподключение к тому же прибору).
+        RefreshPresetMatchMarks(_session.LastConfig);
     }
 
     /// <summary>Сколько наборов в ряду. Три: строка стала одна и короче («Sherman · 100.8/5.0»),
@@ -476,15 +502,42 @@ public sealed class MainScreen
         _presetsRow.AddView(row);
     }
 
-    /// <summary>Лёгкое обновление — только галочка совпадения с прибором, без пересборки View
-    /// (та развалила бы сводку применения, если бы звалась на каждый тик опроса).</summary>
+    /// <summary>
+    /// Лёгкое обновление — галочка совпадения и пометка «похоже, не примет» (владелец 14.08.2026),
+    /// без пересборки View (та развалила бы сводку применения, если бы звалась на каждый тик
+    /// опроса). Оба знака зависят от CONFIG и потому считаются одним проходом, а не двумя.
+    /// </summary>
     private void RefreshPresetMatchMarks(HwscConfig? config)
     {
+        var limits = _session.LimitsConfig;   // не config: пределы — только для ТЕКУЩЕГО прибора
         foreach (var preset in _presets)
         {
-            if (_presetButtons.TryGetValue(preset.Id, out var button))
-                button.Text = FormatPresetLabel(preset, config);
+            if (!_presetButtons.TryGetValue(preset.Id, out var button)) continue;
+            button.Text = FormatPresetLabel(preset, config);
+            ApplyLimitTint(button, limits is not null && ExceedsDeviceLimits(preset, limits));
         }
+    }
+
+    /// <summary>Хотя бы одно значение набора выходит за предел, о котором сообщил прибор
+    /// (<c>MaxVoltage</c>/<c>MaxCurrentSingle</c>) — то же доменное знание, что красит поле в
+    /// диалоге уставок (<see cref="DeviceLimits"/>), здесь применённое к обеим уставкам набора
+    /// разом.</summary>
+    private static bool ExceedsDeviceLimits(Preset preset, HwscConfig limits)
+    {
+        bool voltageBad = preset.Voltage is { } v && DeviceLimits.Exceeds(v, ConfigValue.TryRead(ConfigFields.MaxVoltage, limits));
+        bool currentBad = preset.Current is { } a && DeviceLimits.Exceeds(a, ConfigValue.TryRead(ConfigFields.MaxCurrentSingle, limits));
+        return voltageBad || currentBad;
+    }
+
+    /// <summary>Красноватый оттенок ярлыка, не заливка (владелец 14.08.2026): лёгкая прозрачная
+    /// подложка цвета роли <see cref="ThemeColors.Warn"/> поверх обычного фона чипа — нажатие
+    /// набор не блокирует, пометка только предупреждает.</summary>
+    private void ApplyLimitTint(Button chip, bool exceedsLimit)
+    {
+        if (chip.Background is not GradientDrawable bg) return;
+        if (!exceedsLimit) { bg.SetColor(ViewFactory.CardBackground); return; }
+        Color warn = ThemeColors.Warn(_activity);
+        bg.SetColor(Color.Argb(0x50, warn.R, warn.G, warn.B));
     }
 
     /// <summary>
@@ -546,10 +599,13 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizePreset(preset.Name, results);
         bool allOk = results.Count > 0 && results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
+        bool anyRejected = results.Any(r => r.Outcome == WriteOutcome.Rejected);
         // Про обесточивание говорим тогда, когда оно случилось: человек ушёл от прибора с мыслью
         // «набор применён», а прибор стоит выключенным — узнать об этом он должен здесь, а не по
-        // остывшему колесу. Сменили один ток — прибор работает, и пугать нечем.
-        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk);
+        // остывшему колесу. Сменили один ток — прибор работает, и пугать нечем. «Погасили» и
+        // «прибор отверг» не спорят: запись напряжения доходит до прибора всегда, значит обе
+        // части могут быть правдой разом — фраза говорит обе.
+        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk, anyRejected);
     }
 
     private void ShowPresetEditorDialog(Preset? existing)

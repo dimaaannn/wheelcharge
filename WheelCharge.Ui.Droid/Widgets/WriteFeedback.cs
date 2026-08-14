@@ -1,7 +1,10 @@
-﻿using Android.Content;
+using System.Globalization;
+using Android.Content;
 using Android.Graphics;
+using Android.Text;
 using Android.Views;
 using Android.Widget;
+using WheelCharge.App.Charging;
 using WheelCharge.Protocol;
 
 namespace WheelCharge.Ui.Droid.Widgets;
@@ -49,6 +52,29 @@ public static class WriteFeedback
         }
     }
 
+    /// <summary>
+    /// Сколько живёт плашка «мягкой» неудачи, прежде чем убраться сама (владелец 14.08.2026,
+    /// уточнено 14.08.2026): относится только к «не число» и «нет ответа» — они переходные, не
+    /// факт от прибора. <see cref="WriteOutcome.Rejected"/> — прибор явно отверг значение, и это
+    /// держится на экране до следующего действия: отвернулся на минуту — при возврате отказ всё
+    /// ещё виден, а не растворился без следа.
+    /// </summary>
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(8);
+
+    /// <summary>
+    /// Прячет строку через <see cref="FailureLifetime"/>, если к тому времени в ней всё ещё тот
+    /// же текст. Сравнение с текстом — не прихоть: за эти секунды человек успевает нажать ещё
+    /// раз, и таймер старого отказа не должен гасить свежий ответ.
+    /// </summary>
+    private static void HideLater(TextView status)
+    {
+        string shown = status.Text ?? "";
+        status.PostDelayed(() =>
+        {
+            if ((status.Text ?? "") == shown) status.Visibility = ViewStates.Gone;
+        }, (long)FailureLifetime.TotalMilliseconds);
+    }
+
     /// <summary>«…: записываю…» — до ответа (TZ §6: «напряжение: записываю…» / «ток: записываю…»
     /// у уставок, «подаю питание…» / «отключаю питание…» у выхода). Нейтральный цвет, не заметный
     /// сам по себе — это ожидание, не итог.</summary>
@@ -60,12 +86,14 @@ public static class WriteFeedback
     }
 
     /// <summary>Ввод не число — до всякого обращения к прибору (TZ §6: «не число — не записано»).
-    /// Того же веса, что неудача записи: человеку всё равно, на каком шаге не вышло.</summary>
+    /// «Мягкая» неудача (см. <see cref="FailureLifetime"/>) — прибор тут ни при чём, плашка
+    /// убирается сама.</summary>
     public static void ShowInputError(TextView status)
     {
         status.Visibility = ViewStates.Visible;
         status.Text = "не число — не записано";
         Emphasize(status);
+        HideLater(status);
     }
 
     /// <summary>
@@ -91,6 +119,7 @@ public static class WriteFeedback
             case WriteOutcome.NoResponse:
                 status.Text = "нет ответа от прибора";
                 Emphasize(status);
+                HideLater(status);
                 break;
         }
     }
@@ -113,6 +142,7 @@ public static class WriteFeedback
             case WriteOutcome.NoResponse:
                 status.Text = "нет ответа от прибора";
                 Emphasize(status);
+                HideLater(status);
                 break;
         }
     }
@@ -146,6 +176,7 @@ public static class WriteFeedback
             case WriteOutcome.NoResponse:
                 status.Text = "нет ответа от прибора";
                 Emphasize(status);
+                HideLater(status);
                 break;
         }
     }
@@ -194,12 +225,60 @@ public static class WriteFeedback
 
     /// <summary>Стилизация готовой сводной строки — тот же закон заметности: «применено» тихим
     /// цветом, всё прочее — жирным на цветном фоне.</summary>
-    public static void ShowSummary(TextView status, string text, bool allAccepted)
+    /// <param name="anyRejected">Хотя бы одна уставка отвергнута прибором явно (не «нет ответа») —
+    /// тогда плашка держится до следующего действия, а не убирается сама (владелец 14.08.2026):
+    /// отказ — факт от прибора, «нет ответа» — переходная беда.</param>
+    public static void ShowSummary(TextView status, string text, bool allAccepted, bool anyRejected)
     {
         status.Visibility = ViewStates.Visible;
         status.Text = text;
-        if (allAccepted) Plain(status, ThemeColors.Good);
-        else Emphasize(status);
+        if (allAccepted)
+        {
+            Plain(status, ThemeColors.Good);
+            return;
+        }
+
+        Emphasize(status);
+        if (!anyRejected) HideLater(status);   // только «мягкая» неудача убирается сама
+    }
+
+    /// <summary>
+    /// Подсветка поля вводом: число красное, когда явно выходит за предел, который назвал сам
+    /// прибор (<c>ConfigFields.MaxVoltage</c>/<c>MaxCurrentSingle</c> из CONFIG) — пометка, не
+    /// запрет (владелец 14.08.2026): «Записать» эта подсветка не блокирует, решает прибор.
+    /// Предел неизвестен (<paramref name="limit"/> вернул <c>null</c>) — поле не красится вовсе:
+    /// своих пределов не выдумываем.
+    /// <para>
+    /// <paramref name="limit"/> — делегат, не число: предел приходит вместе с CONFIG и может
+    /// смениться (переподключение к другому прибору), пока диалог ещё открыт. Возвращённое
+    /// действие вызывающий дёргает сам, когда знает, что предел мог обновиться — так подсветка
+    /// остаётся живой без своей подписки на события внутри этого класса.
+    /// </para>
+    /// </summary>
+    public static Action WatchDeviceLimit(EditText input, Func<float?> limit)
+    {
+        Color normal = new Color(input.CurrentTextColor);
+
+        void Apply()
+        {
+            bool exceeds = float.TryParse(input.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float value)
+                && DeviceLimits.Exceeds(value, limit());
+            input.SetTextColor(exceeds ? ThemeColors.Warn(input.Context!) : normal);
+        }
+
+        input.AddTextChangedListener(new SimpleTextWatcher(Apply));
+        Apply();
+        return Apply;
+    }
+
+    /// <summary>Android просит полный <c>ITextWatcher</c> ради одного нужного колбэка —
+    /// <c>EditText.AfterTextChanged</c> (C# event) под капотом требует того же интерфейса, но
+    /// оборачивать каждый раз анонимно неудобнее, чем один раз здесь.</summary>
+    private sealed class SimpleTextWatcher(Action onChanged) : Java.Lang.Object, ITextWatcher
+    {
+        public void AfterTextChanged(IEditable? s) => onChanged();
+        public void BeforeTextChanged(Java.Lang.ICharSequence? s, int start, int count, int after) { }
+        public void OnTextChanged(Java.Lang.ICharSequence? s, int start, int before, int count) { }
     }
 
     private static string ParticipleAccepted(string subject) => subject switch

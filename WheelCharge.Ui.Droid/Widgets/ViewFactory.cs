@@ -12,6 +12,11 @@ public static class ViewFactory
 {
     public static float Dp(Context ctx, float dp) => dp * ctx.Resources!.DisplayMetrics!.Density;
 
+    /// <summary>Тёмное стекло карточек и ярлыков наборов (TZ §1) — один цвет на оба, вынесен сюда,
+    /// чтобы код, временно красящий ярлык (пометка «похоже, не примет», MainScreen), знал, во что
+    /// вернуть фон обратно, не держа копию литерала у себя.</summary>
+    public static readonly Color CardBackground = Color.Rgb(0x14, 0x15, 0x17);
+
     /// <summary>Карточка экрана (TZ §1: фон <c>#141517</c>, обводка <c>rgba(255,255,255,.08)</c>) —
     /// один фон на все карточки, светлая тема не задана макетом (§12) и здесь не различается: сами
     /// карточки — нейтральное тёмное стекло поверх любой темы, текст внутри красится через
@@ -20,7 +25,7 @@ public static class ViewFactory
     {
         var card = new LinearLayout(ctx) { Orientation = Orientation.Vertical };
         var bg = new GradientDrawable();
-        bg.SetColor(Color.Rgb(0x14, 0x15, 0x17));
+        bg.SetColor(CardBackground);
         bg.SetCornerRadius(Dp(ctx, radiusDp));
         bg.SetStroke((int)Dp(ctx, 1), Color.Argb(20, 255, 255, 255));
         card.Background = bg;

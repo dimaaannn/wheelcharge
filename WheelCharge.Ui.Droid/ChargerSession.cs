@@ -75,6 +75,23 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     public HwscConfig? LastConfig { get; private set; }
     public HwscValues? LastValues { get; private set; }
 
+    /// <summary>
+    /// CONFIG, подтверждённый для <b>текущего</b> прибора — источник пределов (<c>MaxVoltage</c>,
+    /// <c>MaxCurrentSingle</c>) для пометок «похоже, не примет» (владелец 14.08.2026).
+    /// <see cref="LastConfig"/> нарочно переживает переподключение (показания не мигают), а
+    /// пределы обязаны переспрашиваться при смене прибора: приборов много, диапазоны разные, и
+    /// потолок прежнего к новому отношения не имеет.
+    /// <para>
+    /// <c>null</c> — пределы этого прибора ещё не подтверждены (только что подключились к
+    /// <b>другому</b> адресу, первый CONFIG в рамках этого подключения не пришёл): пометки в этот
+    /// миг молчат, а не красят по чужому числу. Подключение к тому же адресу, что был, пределы не
+    /// сбрасывает — обрыв и переподключение к своему заряднику не должны гасить пометки на каждом
+    /// круге (владелец 14.08.2026). Живёт в пределах запуска приложения — перезапуск начинает
+    /// заново, сохранять между запусками не нужно: сосед мог смениться, а мы бы не узнали.
+    /// </para>
+    /// </summary>
+    public HwscConfig? LimitsConfig { get; private set; }
+
     /// <summary>Имя прибора для шапки (TZ §3): <c>BleName</c> из CONFIG → имя со скана → честное
     /// «прибор», когда не пришло ни то ни другое. Один расчёт на все экраны — раньше каждый считал
     /// сам, и полноэкранный график звал прибор литералом «GULI Charger», не сверяясь с CONFIG.</summary>
@@ -134,11 +151,18 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     public void Attach(IChargerDevice device, string? address, string? name)
     {
         _device = device ?? throw new ArgumentNullException(nameof(device));
+        // Другой адрес (или его нет вовсе) — пределы прежнего прибора к новому отношения не
+        // имеют, сбрасываем. Тот же адрес — обычное переподключение к своему заряднику, пределы
+        // остаются известными и пометки не мигают (владелец 14.08.2026).
+        if (!IsSameAddress(address, DeviceAddress)) LimitsConfig = null;
         DeviceAddress = address;
         if (!string.IsNullOrWhiteSpace(name)) DeviceName = name;
         UpdatePolling();   // опрос стартует, только если сейчас ещё и виден наш экран
         ConnectionChanged?.Invoke();
     }
+
+    private static bool IsSameAddress(string? a, string? b) =>
+        a is not null && b is not null && string.Equals(a, b, StringComparison.OrdinalIgnoreCase);
 
     /// <summary>Связь пропала — оборвалась сама либо человек ушёл по своей воле. Числа остаются
     /// последними известными (экран сам решает, как их пригасить), опрос глохнет.</summary>
@@ -218,6 +242,7 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
                 cts.CancelAfter(ReadTimeout);
                 var config = await device.ReadConfigAsync(cts.Token);
                 LastConfig = config;
+                LimitsConfig = config;
                 ConfigUpdated?.Invoke(config);
             }
             catch (OperationCanceledException) when (ct.IsCancellationRequested) { break; }
@@ -281,6 +306,11 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     /// </summary>
     public async Task<WriteResult> SetVoltageAsync(float volts, CancellationToken ct)
     {
+        // Потолок прибора (ConfigFields.MaxVoltage) здесь НЕ проверяется — решает прибор, не мы
+        // (владелец 14.08.2026, отменяет более раннюю версию этого метода, где превышение
+        // обрывало запись до обращения к прибору). Значение уходит всегда; пометка «похоже, не
+        // примет» — дело экрана при вводе (DeviceLimits.Exceeds, WriteFeedback.WatchDeviceLimit),
+        // а не преграда здесь.
         float? setpoint = LastConfig is { } config ? ConfigValue.TryRead(ConfigFields.OutputVoltage, config) : null;
         if (PowerSafety.MustPowerOffBeforeVoltage(volts, setpoint, LastValues?.OutputOn))
         {
