@@ -105,6 +105,7 @@ dotnet test WheelCharge.App.Tests -c Release
 | [testing-on-device.md](docs/testing-on-device.md) | Как проверять на телефоне: стенд, команды, мера проверки |
 | [plan-power-safety.md](docs/plan-power-safety.md) | План: когда уставку писать под питанием, а когда обесточивать |
 | [plan-1.1.md](docs/plan-1.1.md) | План 1.1: клавиатура, обратная связь, переподключение, сообщения, проценты |
+| [research-keyboard.md](docs/research-keyboard.md) | Разведка к работе 1.1: как борются с клавиатурой под edge-to-edge и во что это обойдётся у нас |
 | [archive/](docs/archive/) | Доки, сыгравшие свою роль, — с шапкой о том, чем были полезны |
 
 Что менялось по версиям — [CHANGELOG.md](CHANGELOG.md). Правила работы в этом репозитории
