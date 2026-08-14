@@ -6,8 +6,8 @@
 # починка воркфлоу до уже опубликованного релиза иначе не дотягивается (в WheelTalk первый выпуск
 # так и остался без анонса — отсюда и вход).
 #
-# Краткое описание берётся из аннотации тега: по конвенции release.md это одна строка сути, и она
-# пишется на каждый выпуск. Второго текста не заводим, чтобы им не расходиться.
+# В канал уходит ОДНО сообщение: APK с подписью. Не текст плюс файл — два сообщения об одном
+# выпуске значат два уведомления у каждого подписчика.
 #
 # Нужны два секрета (как их завести — docs/github-setup.md):
 #   TELEGRAM_BOT_TOKEN — токен бота от @BotFather;
@@ -42,41 +42,87 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Собрать текст анонса
-        id: text
-        env:
-          REPO: ${{ github.repository }}
+      - name: Подпись анонса
+        id: summary
         run: |
+          # Подпись — из файла docs/releases/<версия>.tg.txt, если он есть и не пуст: его пишет
+          # человек при подготовке выпуска, и тогда в канал уходит человеческое слово, а не
+          # техническая строка. Файл именной, на свою версию, — чужая подпись не подхватится.
+          #
+          # Нет файла — subject аннотации тега (первая строка `git tag -a -m`); нет и её (лёгкий
+          # тег) — имя тега. Анонс не должен падать из-за забытого файла.
+          #
+          # Подпись Telegram ограничена 1024 знаками — длинный файл обрезается честно, с
+          # многоточием, а не ошибкой отправки. Запас под ссылку на релиз — 100 знаков.
           git fetch --tags --force
-          # Аннотация тега: первая строка — суть выпуска. Лёгкий тег аннотации не имеет — тогда
-          # обходимся именем тега, но об этом говорим в журнале прогона, а не молчим.
-          SUBJECT=$(git tag -l --format="%(contents:subject)" "$TAG")
-          if [ -z "$SUBJECT" ]; then
-            echo "У тега $TAG нет аннотации — анонс уйдёт без строки сути."
-            SUBJECT="$TAG"
+          VERSION="${TAG#v}"; VERSION="${VERSION%%-b*}"
+          NOTES="docs/releases/${VERSION}.tg.txt"
+
+          if [ -s "$NOTES" ]; then
+            SUBJECT=$(head -c 900 "$NOTES")
+            if [ "$(wc -c < "$NOTES")" -gt 900 ]; then SUBJECT="${SUBJECT}…"; fi
+          else
+            SUBJECT=$(git for-each-ref "refs/tags/${TAG}" --format="%(contents:subject)")
           fi
+          if [ -z "$SUBJECT" ]; then SUBJECT="WheelCharge ${TAG}"; fi
           {
             echo "text<<TEXT_EOF"
             echo "$SUBJECT"
-            echo ""
-            echo "https://github.com/$REPO/releases/tag/$TAG"
             echo "TEXT_EOF"
           } >> "$GITHUB_OUTPUT"
 
-      - name: Отправить в канал
+      - name: APK из релиза
+        id: apk
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        # Скачанное проверяется здесь же, а не доверяется следующему шагу: пустая переменная у
+        # curl падает невнятным «(26) Failed to open/read local data», и по такой ошибке не
+        # понять, что файла просто нет.
+        run: |
+          gh release download "$TAG" --repo "${{ github.repository }}" --pattern "*.apk" --dir apk
+          ls -la apk/
+          APK=$(find apk -name "*.apk" | head -1)
+          if [ ! -s "$APK" ]; then
+            echo "APK из релиза $TAG не скачался — выше листинг того, что пришло."
+            exit 1
+          fi
+          echo "path=$APK" >> "$GITHUB_OUTPUT"
+
+      - name: Отправка в канал
         env:
           BOT_TOKEN: ${{ secrets.TELEGRAM_BOT_TOKEN }}
           CHAT_ID: ${{ secrets.TELEGRAM_CHAT_ID }}
-          TEXT: ${{ steps.text.outputs.text }}
+          SUMMARY: ${{ steps.summary.outputs.text }}
+          RELEASE_URL: ${{ github.server_url }}/${{ github.repository }}/releases/tag/${{ env.TAG }}
+          APK: ${{ steps.apk.outputs.path }}
         run: |
           if [ -z "$BOT_TOKEN" ] || [ -z "$CHAT_ID" ]; then
-            echo "Нет секретов TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID — анонсировать нечем."
-            echo "Как их завести — docs/github-setup.md."
+            echo "Нет секретов TELEGRAM_BOT_TOKEN / TELEGRAM_CHAT_ID — анонс отправлять нечем."
+            echo "Завести: бот у @BotFather, бота админом в канал, оба значения в Secrets → Actions."
+            echo "Пошагово — docs/github-setup.md."
             exit 1
           fi
 
-          curl -sS --fail-with-body \
+          # Файл — глазами до отправки: curl про недоступный файл говорит загадочное «(26)».
+          ls -la "$APK"
+
+          CAPTION="$SUMMARY
+
+          $RELEASE_URL"
+
+          # Один sendDocument с подписью, а не текст плюс файл: два сообщения в канале — это два
+          # уведомления об одном выпуске. Текстовые поля — --form-string, а не -F: он не толкует
+          # содержимое (ни @, ни <, ни переносы строк), и подпись не может превратиться в попытку
+          # читать файл. Без parse_mode: markdown релиза телеграм всё равно не поймёт.
+          if ! curl -sS --fail-with-body \
             --form-string chat_id="$CHAT_ID" \
-            --form-string text="$TEXT" \
-            --form-string disable_web_page_preview=false \
-            "https://api.telegram.org/bot$BOT_TOKEN/sendMessage"
+            --form-string caption="$CAPTION" \
+            -F document=@"$APK" \
+            "https://api.telegram.org/bot$BOT_TOKEN/sendDocument"; then
+
+            # Отказ раскладывается на части: жив ли токен — getMe; канал при этом ничего не получает.
+            echo ""
+            echo "sendDocument не прошёл. Проба токена (getMe):"
+            curl -sS "https://api.telegram.org/bot$BOT_TOKEN/getMe" || true
+            exit 1
+          fi
