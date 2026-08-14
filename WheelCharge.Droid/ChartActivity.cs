@@ -2,12 +2,13 @@
 using Android.OS;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
+using Android.Content.PM;
 
 namespace WheelCharge.Droid;
 
 /// <summary>Полноэкранный график — рамка вокруг <see cref="ChartScreen"/>.
 /// <para>Ландшафт разрешён и не блокируется атрибутом — так график шире и читается легче.</para></summary>
-[Activity(Label = "HWSC — график")]
+[Activity(Label = "WheelCharge — график", ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class ChartActivity : Activity
 {
     private ChartScreen _screen = null!;

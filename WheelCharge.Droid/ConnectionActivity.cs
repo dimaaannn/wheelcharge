@@ -22,7 +22,7 @@ namespace WheelCharge.Droid;
 /// <see cref="Ui.Droid.ChargerSession.ConnectionChanged"/>, когда снова станет видимым.
 /// </para>
 /// </summary>
-[Activity(Label = "HWSC — подключение")]
+[Activity(Label = "WheelCharge — подключение", ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class ConnectionActivity : Activity
 {
     private static readonly TimeSpan ScanWindow = TimeSpan.FromSeconds(15);

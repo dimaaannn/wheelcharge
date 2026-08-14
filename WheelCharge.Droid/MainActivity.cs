@@ -3,6 +3,7 @@ using Android.Content;
 using Android.OS;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
+using Android.Content.PM;
 
 namespace WheelCharge.Droid;
 
@@ -13,7 +14,7 @@ namespace WheelCharge.Droid;
 /// осталось то, чего у стенда нет и быть не может: жизненный цикл <c>Activity</c>, автоподключение
 /// по BLE, переходы на соседние экраны и явный выход.
 /// </summary>
-[Activity(Name = "com.wheelcharge.droid.MainActivity", Label = "WheelCharge", MainLauncher = true)]
+[Activity(Name = "com.wheelcharge.droid.MainActivity", Label = "WheelCharge", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class MainActivity : Activity
 {
     private AppSession _app = null!;

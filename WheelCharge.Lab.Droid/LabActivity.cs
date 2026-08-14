@@ -6,6 +6,7 @@ using Android.Widget;
 using WheelCharge.Lab.Droid.Simulation;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
+using Android.Content.PM;
 
 namespace WheelCharge.Lab.Droid;
 
@@ -14,7 +15,7 @@ namespace WheelCharge.Lab.Droid;
 /// те же самые классы, что в бою (<c>WheelCharge.Ui.Droid.Screens</c>), а не их подобие: стенд, в
 /// котором вёрстка своя, врёт ровно там, где на него положились.
 /// </summary>
-[Activity(Label = "WheelCharge Lab", MainLauncher = true)]
+[Activity(Label = "WheelCharge Lab", MainLauncher = true, ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class LabActivity : Activity
 {
     private static readonly string[] ScreenNames = ["Главный", "График во весь экран", "Ещё настройки", "Показания", "Лог"];

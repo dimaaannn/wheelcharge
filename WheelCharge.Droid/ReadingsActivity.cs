@@ -2,11 +2,12 @@
 using Android.OS;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
+using Android.Content.PM;
 
 namespace WheelCharge.Droid;
 
 /// <summary>Полный список показаний — рамка вокруг <see cref="ReadingsScreen"/>.</summary>
-[Activity(Label = "HWSC — показания")]
+[Activity(Label = "WheelCharge — показания", ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class ReadingsActivity : Activity
 {
     private ReadingsScreen _screen = null!;

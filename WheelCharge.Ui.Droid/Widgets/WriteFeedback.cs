@@ -172,6 +172,26 @@ public static class WriteFeedback
         return $"набор «{presetName}»: " + string.Join(", ", parts);
     }
 
+    /// <summary>
+    /// Итог записи нескольких уставок подряд — без обёртки «набор такой-то»: так говорит диалог,
+    /// открытый тапом по карточке питания, где набора нет вовсе, а есть два поля.
+    /// </summary>
+    public static string SummarizeSetpoints(IReadOnlyList<(string Name, WriteOutcome Outcome)> results)
+    {
+        if (results.Count == 0) return "нечего записывать";
+
+        if (results.All(r => r.Outcome == WriteOutcome.Accepted))
+        {
+            if (results.Count == 1) return $"{results[0].Name} {ParticipleAccepted(results[0].Name)}";
+            return string.Join(" и ", results.Select(r => r.Name)) + " заданы";
+        }
+
+        var parts = results.Select(r => r.Outcome == WriteOutcome.Accepted
+            ? $"{r.Name} {ParticipleAccepted(r.Name)}"
+            : $"{r.Name} — {Word(r.Outcome)}");
+        return string.Join(", ", parts);
+    }
+
     /// <summary>Стилизация готовой сводной строки — тот же закон заметности: «применено» тихим
     /// цветом, всё прочее — жирным на цветном фоне.</summary>
     public static void ShowSummary(TextView status, string text, bool allAccepted)

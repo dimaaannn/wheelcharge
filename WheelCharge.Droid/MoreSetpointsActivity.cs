@@ -2,11 +2,12 @@
 using Android.OS;
 using WheelCharge.Ui.Droid.Screens;
 using WheelCharge.Ui.Droid.Widgets;
+using Android.Content.PM;
 
 namespace WheelCharge.Droid;
 
 /// <summary>«Ещё настройки уставок» — рамка вокруг <see cref="MoreSetpointsScreen"/>.</summary>
-[Activity(Label = "HWSC — ещё настройки")]
+[Activity(Label = "WheelCharge — ещё настройки", ScreenOrientation = ScreenOrientation.Portrait)]
 public sealed class MoreSetpointsActivity : Activity
 {
     private MoreSetpointsScreen _screen = null!;

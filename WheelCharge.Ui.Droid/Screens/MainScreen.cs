@@ -382,6 +382,83 @@ public sealed class MainScreen
             .Show();
     }
 
+    /// <summary>
+    /// Уставки напряжения и тока одним диалогом — тап по карточке «ПИТАНИЕ» (владелец
+    /// 14.08.2026). Пишутся <b>двумя обменами подряд</b>, как и набор: прибор принимает по одному
+    /// значению, и обрыв ровно между ними — обычное дело, а не редкость. Поэтому итог
+    /// собирается тем же путём, что у набора, и говорит, что именно прошло, а что нет.
+    /// <para>
+    /// Не тронутое человеком не пишется вовсе: перезапись тем же числом — лишний обмен с
+    /// прибором и лишняя строка в его журнале.
+    /// </para>
+    /// </summary>
+    private void ShowBothSetpointsDialog()
+    {
+        var config = _session.LastConfig;
+        float voltageNow = ConfigValue.TryRead(ConfigFields.OutputVoltage, config) ?? 0f;
+        float currentNow = ConfigValue.TryRead(ConfigFields.OutputCurrent, config) ?? 0f;
+
+        var container = ViewFactory.VerticalLayout(_activity);
+
+        container.AddView(FieldCaption("Напряжение, В"));
+        var voltageInput = new EditText(_activity)
+        {
+            InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned,
+            Text = voltageNow.ToString("0.00", CultureInfo.InvariantCulture),
+        };
+        voltageInput.SetSelectAllOnFocus(true);
+        container.AddView(voltageInput);
+
+        container.AddView(FieldCaption("Ток, А"));
+        var currentInput = new EditText(_activity)
+        {
+            InputType = InputTypes.ClassNumber | InputTypes.NumberFlagDecimal | InputTypes.NumberFlagSigned,
+            Text = currentNow.ToString("0.00", CultureInfo.InvariantCulture),
+        };
+        currentInput.SetSelectAllOnFocus(true);
+        container.AddView(currentInput);
+
+        new AlertDialog.Builder(_activity)!
+            .SetTitle("Уставки зарядки")!
+            .SetView(container)!
+            .SetNegativeButton("Отмена", (EventHandler<DialogClickEventArgs>)null!)!
+            .SetPositiveButton("Записать", (_, _) => OnBothSetpointsConfirmed(voltageInput, currentInput, voltageNow, currentNow))!
+            .Show();
+    }
+
+    private async void OnBothSetpointsConfirmed(EditText voltageInput, EditText currentInput, float voltageWas, float currentWas)
+    {
+        if (!float.TryParse(voltageInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float voltage) ||
+            !float.TryParse(currentInput.Text, NumberStyles.Float, CultureInfo.InvariantCulture, out float current))
+        {
+            WriteFeedback.ShowInputError(_writeStatus);
+            return;
+        }
+
+        const float unchanged = 0.005f;   // мельче сотой — то же число, набранное заново
+        bool writeVoltage = MathF.Abs(voltage - voltageWas) > unchanged;
+        bool writeCurrent = MathF.Abs(current - currentWas) > unchanged;
+        if (!writeVoltage && !writeCurrent) return;   // нечего писать — и говорить не о чем
+
+        WriteFeedback.ShowPending(_writeStatus, "уставки: запись…");
+
+        var results = new List<(string Name, WriteOutcome Outcome)>();
+        if (writeVoltage)
+        {
+            var outcome = await WriteFeedback.ExecuteAsync(ct => _session.SetVoltageAsync(voltage, ct), CancellationToken.None, WriteTimeout);
+            results.Add(("напряжение", outcome));
+        }
+        if (writeCurrent)
+        {
+            var outcome = await WriteFeedback.ExecuteAsync(ct => _session.SetCurrentAsync(current, ct), CancellationToken.None, WriteTimeout);
+            results.Add(("ток", outcome));
+        }
+
+        string text = WriteFeedback.SummarizeSetpoints(results);
+        bool allOk = results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
+        WriteFeedback.ShowSummary(_writeStatus, text, allOk);
+    }
+
     private async void OnSetpointConfirmed(EditText input, Func<float, CancellationToken, Task<WriteResult>> write,
         string pendingText, string subjectGenitive, Func<float, string> acceptedTextFor)
     {
@@ -758,6 +835,14 @@ public sealed class MainScreen
     private View BuildPowerCard()
     {
         var card = ViewFactory.Card(_activity);
+
+        // Тап по карточке открывает уставки обе разом (владелец 14.08.2026). Смотрят сюда чаще
+        // всего — здесь стоят и «сейчас», и «задано», — и палец идёт туда же, где глаз: искать
+        // отдельные кнопки ниже незачем. Кнопки уставок при этом остаются: они называют, что
+        // именно правится, а карточка — короткий путь для того, кто и так знает.
+        card.Clickable = true;
+        card.Focusable = true;
+        card.Click += (_, _) => { if (_session.IsConnected) ShowBothSetpointsDialog(); };
 
         var titleRow = ViewFactory.HorizontalLayout(_activity);
         var title = ViewFactory.Label(_activity, "ПИТАНИЕ", 12);
