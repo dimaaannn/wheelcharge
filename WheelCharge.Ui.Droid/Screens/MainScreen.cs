@@ -156,6 +156,12 @@ public sealed class MainScreen
         if (showInvite) return;
 
         _reconnectButton.Visibility = connected ? ViewStates.Gone : ViewStates.Visible;
+        // Текст и действие кнопки — одно решение (IScreenHost.ReconnectAction, план 1.1 §1.3):
+        // прибор известен и не отключались сами — «Подключиться заново» ведёт к нему же; иначе
+        // «Подключиться» ведёт в поиск. Кнопка скрыта, пока connected, но текст держим свежим и
+        // тогда — RefreshConnectionState зовётся и после «Отключиться», раньше, чем видимость
+        // сменится в следующий раз.
+        _reconnectButton.Text = _host.ReconnectAction == ReconnectAction.Reconnect ? "Подключиться заново" : "Подключиться";
 
         // Обрыв связи во время удержания кнопки питания — заливка гаснет ДО того, как ниже
         // выставится Enabled = false (TZ §5): иначе полузалитая кнопка молча замирала бы.
