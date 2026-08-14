@@ -32,6 +32,11 @@ public sealed class PowerHoldButton : FrameLayout
     private static readonly Color OnBackground = Color.Rgb(0x3A, 0x3D, 0x42);    // нейтральный
     private static readonly Color UnknownBackground = Color.Rgb(0x3A, 0x3D, 0x42);
 
+    /// <summary>Заливка дошла до конца — команда ушла, палец можно снимать. Зелёный держится,
+    /// пока палец на кнопке, и уходит с отпусканием (владелец 14.08.2026): это подтверждение
+    /// жеста, а не состояние прибора — состояние скажет карточка «ПИТАНИЕ».</summary>
+    private static readonly Color DoneBackground = Color.Rgb(0x2E, 0x7D, 0x32);
+
     /// <summary>Удержание дошло до конца — вызывающий обязан отправить <c>SetOutputAsync(true, ct)</c>.</summary>
     public event Action? HoldCompleted;
 
@@ -124,9 +129,11 @@ public sealed class PowerHoldButton : FrameLayout
             case MotionEventActions.Up:
                 if (_actionSent)
                 {
-                    // Команда уже ушла удержанием — отпускание ничего не значит.
+                    // Команда уже ушла удержанием — отпускание ничего не значит, кроме одного:
+                    // зелёное подтверждение жеста гаснет, кнопка возвращается к своему цвету.
                     _actionSent = false;
                     _downInside = false;
+                    UpdateCaption();
                     return true;
                 }
                 if (on)
@@ -176,6 +183,7 @@ public sealed class PowerHoldButton : FrameLayout
                 _actionSent = true;   // палец ещё на кнопке — её отпускание больше не действие
                 _surface.Progress = 0f;
                 UpdateCaption();
+                _surface.BackgroundTint = DoneBackground;   // «можно отпускать», до отпускания
                 HoldCompleted?.Invoke();
             }
         };
@@ -196,6 +204,16 @@ public sealed class PowerHoldButton : FrameLayout
 
     private void UpdateCaption()
     {
+        // Пока палец на кнопке после сработавшего удержания, цвет держим зелёным: иначе его
+        // затирает первая же телеметрия — прибор включился, пришли VALUES, и подтверждение жеста
+        // исчезало раньше, чем человек успевал снять палец (увидено на стенде 14.08.2026).
+        if (_actionSent)
+        {
+            _label.Text = _powerOn == true ? "Отключить питание" : "Подать питание";
+            _surface.BackgroundTint = DoneBackground;
+            return;
+        }
+
         switch (_powerOn)
         {
             case true:
@@ -229,6 +247,10 @@ public sealed class PowerHoldButton : FrameLayout
         private readonly float _radius;
         private float _progress;
 
+        /// <summary>Радиусы по углам для <c>AddRoundRect</c>: пары X/Y, начиная с левого
+        /// верхнего по часовой. Нижние — нули.</summary>
+        private float[] TopOnlyRadii => [_radius, _radius, _radius, _radius, 0f, 0f, 0f, 0f];
+
         public Surface(Context ctx) : base(ctx)
         {
             _radius = DpToPx(ctx, 14f);
@@ -251,14 +273,17 @@ public sealed class PowerHoldButton : FrameLayout
             if (canvas is null || Width <= 0 || Height <= 0) return;
             base.OnDraw(canvas);
 
+            // Скруглены только верхние углы (владелец 14.08.2026): кнопка прибита к нижней
+            // кромке экрана, и круглые углы внизу оставляли бы под собой полоску фона — вид
+            // «кнопка лежит на полке», а не «кнопка и есть низ экрана».
             _rect.Set(0, 0, Width, Height);
-            canvas.DrawRoundRect(_rect, _radius, _radius, _background);
+            _clip.Reset();
+            _clip.AddRoundRect(_rect, TopOnlyRadii, Path.Direction.Cw!);
+            canvas.DrawPath(_clip, _background);
 
             if (_progress <= 0f) return;
 
             canvas.Save();
-            _clip.Reset();
-            _clip.AddRoundRect(_rect, _radius, _radius, Path.Direction.Cw!);
             canvas.ClipPath(_clip);
             canvas.DrawRect(0, 0, Width * _progress, Height, _fill);
             canvas.Restore();

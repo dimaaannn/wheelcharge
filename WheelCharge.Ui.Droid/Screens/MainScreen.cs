@@ -727,7 +727,7 @@ public sealed class MainScreen
         //
         // «Новый набор» — единственное, чего долгим тапом не сделать: тапать не по чему, пока
         // набора нет. Правка и удаление живут долгим тапом по самому набору.
-        string[] items = ["Настройки прибора", "Показания прибора", "Журнал обмена", "Новый набор", "Отключиться"];
+        string[] items = ["Настройки прибора", "Показания прибора", "Журнал обмена", "Новый набор", "Поиск устройств", "Отключиться"];
         new AlertDialog.Builder(_activity)!
             .SetItems(items, (_, e) =>
             {
@@ -737,6 +737,9 @@ public sealed class MainScreen
                     case 1: _host.OpenReadings(); break;
                     case 2: _host.OpenLog(); break;
                     case 3: ShowPresetEditorDialog(null); break;
+                    // Поиск — отдельным пунктом: он нужен, только когда меняют прибор, а не когда
+                    // возвращаются к своему (владелец 14.08.2026).
+                    case 4: _host.OpenConnection(); break;
                     default: OnDisconnectClicked(); break;
                 }
             })!
@@ -806,7 +809,12 @@ public sealed class MainScreen
         // нажимал набор, ответ приходил за кадром, и выглядело это как «кнопка не работает»
         // (владелец 14.08.2026 — именно так и выглядело). Ответ обязан быть там же, где палец.
         _writeStatus = ViewFactory.Label(_activity, "", 11);
-        _writeStatus.Visibility = ViewStates.Gone;
+        // Строка всегда на месте и всегда одной высоты — меняется только текст. Появляющаяся и
+        // исчезающая строка двигала нижнюю полку, экран под ней прыгал, и прочесть сообщение
+        // было некогда (владелец 14.08.2026: «мелькание»). Пустая строка занимает свою полосу и
+        // ничего не двигает.
+        _writeStatus.SetSingleLine(false);
+        _writeStatus.SetMinLines(1);
 
         var bottom = new LinearLayout(_activity) { Orientation = Orientation.Vertical };
         bottom.LayoutParameters = new FrameLayout.LayoutParams(
@@ -865,7 +873,8 @@ public sealed class MainScreen
         var header = ViewFactory.Column(_activity);
         header.AddView(row);
         _reconnectButton = ViewFactory.ActionButton(_activity, "Подключиться заново");
-        _reconnectButton.Click += (_, _) => _host.OpenConnection();
+        // К тому же прибору, а не в список: связь потеряли, прибор никуда не делся.
+        _reconnectButton.Click += (_, _) => _host.Reconnect();
         _reconnectButton.Visibility = ViewStates.Gone;
         header.AddView(_reconnectButton);
         return header;

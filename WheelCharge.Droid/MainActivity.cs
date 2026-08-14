@@ -57,6 +57,27 @@ public sealed class MainActivity : Activity
         base.OnDestroy();
     }
 
+    /// <summary>
+    /// Повторное подключение к тому же прибору — кнопкой «Подключиться заново» после обрыва.
+    /// Отличается от автоподключения при старте двумя вещами: работает и тогда, когда человек
+    /// сам отключался (флаг «ушёл по своей воле» тут не при чём — он же и просит вернуться), и
+    /// не молчит при неудаче.
+    /// </summary>
+    internal void ReconnectToLastDevice()
+    {
+        string? address = PasswordStore.LoadAddress(this);
+        string? password = PasswordStore.Load(this);
+        if (string.IsNullOrEmpty(address) || string.IsNullOrEmpty(password))
+        {
+            // Повторять нечего — прибор ещё не выбирали либо пароль стёрт. Тогда поиск.
+            StartActivity(new Intent(this, typeof(ConnectionActivity)));
+            return;
+        }
+
+        _autoConnectTried = true;   // ручная попытка заменяет автоматическую, гнаться вдвоём незачем
+        _ = AutoConnectAsync(address, password);
+    }
+
     // ------------------------------------------------------------- автоподключение при старте
 
     private void TryAutoConnect()
@@ -111,13 +132,18 @@ public sealed class MainActivity : Activity
     /// <summary>Боевая сторона <see cref="IScreenHost"/>: соседние экраны — отдельные
     /// <c>Activity</c>, «Отключиться» — настоящий разрыв BLE плюс отметка «ушёл сам», из-за
     /// которой автоподключение больше не потащит прибор обратно.</summary>
-    private sealed class AppScreenHost(Activity activity, AppSession app) : IScreenHost
+    private sealed class AppScreenHost(MainActivity activity, AppSession app) : IScreenHost
     {
         public void OpenChart() => Open(typeof(ChartActivity));
         public void OpenMoreSetpoints() => Open(typeof(MoreSetpointsActivity));
         public void OpenReadings() => Open(typeof(ReadingsActivity));
         public void OpenLog() => Open(typeof(LogActivity));
         public void OpenConnection() => Open(typeof(ConnectionActivity));
+
+        /// <summary>«Подключиться заново» — тем же адресом и тем же паролем, без списка приборов
+        /// (владелец 14.08.2026). Нет сохранённого адреса или пароля — идти всё же в поиск: без
+        /// них повторять нечего.</summary>
+        public void Reconnect() => activity.ReconnectToLastDevice();
 
         public void Disconnect()
         {

@@ -285,6 +285,14 @@ public sealed class LabActivity : Activity
         // берётся не из воздуха.
         public void OpenConnection() => lab.ShowScreen(5);
 
+        /// <summary>Возврат к тому же прибору — на стенде это просто «связь снова есть»: искать
+        /// нечего, прибор один и тот же (владелец 14.08.2026).</summary>
+        public void Reconnect()
+        {
+            lab._session.Connect();
+            lab.RefreshLinkButton();
+        }
+
         public void Disconnect()
         {
             lab._session.Drop();

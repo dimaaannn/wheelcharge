@@ -74,7 +74,15 @@ public static class WriteFeedback
         string shown = status.Text ?? "";
         status.PostDelayed(() =>
         {
-            if ((status.Text ?? "") == shown) status.Visibility = ViewStates.Gone;
+            // Гасим ТЕКСТ, а не саму строку: полоса под кнопкой должна стоять на месте. Пока
+            // строка то появлялась, то исчезала, нижняя полка меняла высоту, экран под ней
+            // дёргался, и сообщение не успевали прочесть — владелец 14.08.2026 назвал это
+            // мельканием, и был прав.
+            if ((status.Text ?? "") == shown)
+            {
+                status.Text = "";
+                Plain(status, ThemeColors.Muted);
+            }
         }, (long)(after ?? SoftLifetime).TotalMilliseconds);
     }
 
@@ -83,7 +91,6 @@ public static class WriteFeedback
     /// сам по себе — это ожидание, не итог.</summary>
     public static void ShowPending(TextView status, string text = "запись…")
     {
-        status.Visibility = ViewStates.Visible;
         status.Text = text;
         Plain(status, ThemeColors.Neutral);
     }
@@ -93,7 +100,6 @@ public static class WriteFeedback
     /// убирается сама.</summary>
     public static void ShowInputError(TextView status)
     {
-        status.Visibility = ViewStates.Visible;
         status.Text = "не число — не записано";
         Emphasize(status);
         HideLater(status);
@@ -108,7 +114,6 @@ public static class WriteFeedback
     /// </summary>
     public static void ShowSetpointOutcome(TextView status, WriteOutcome outcome, string acceptedText, string subjectGenitive)
     {
-        status.Visibility = ViewStates.Visible;
         switch (outcome)
         {
             case WriteOutcome.Accepted:
@@ -118,6 +123,7 @@ public static class WriteFeedback
             case WriteOutcome.Rejected:
                 status.Text = "прибор отверг запись " + subjectGenitive;
                 Emphasize(status);
+                HideLater(status, FailureLifetime);
                 break;
             case WriteOutcome.NoResponse:
                 status.Text = "нет ответа от прибора";
@@ -131,7 +137,6 @@ public static class WriteFeedback
     /// успехе, тот же общий отказ/нет-ответа, что у уставок.</summary>
     public static void ShowOutputOutcome(TextView status, WriteOutcome outcome, bool turnOn)
     {
-        status.Visibility = ViewStates.Visible;
         switch (outcome)
         {
             case WriteOutcome.Accepted:
@@ -139,7 +144,8 @@ public static class WriteFeedback
                 // и так написано в карточке «ПИТАНИЕ» крупно, и на самой кнопке — «Отключить
                 // питание» значит, что оно включено. Третья надпись о том же отъедала строку у
                 // экрана, где место дорого. Отказы остаются: о них не догадаешься по виду.
-                status.Visibility = ViewStates.Gone;
+                status.Text = "";
+                Plain(status, ThemeColors.Muted);
                 break;
             case WriteOutcome.Rejected:
                 status.Text = "прибор отверг команду питания";
@@ -159,7 +165,6 @@ public static class WriteFeedback
     /// записи: прибор вообще не тронут, поэтому цвет спокойный (<c>Muted</c>), без фона.</summary>
     public static void ShowHoldCancelled(TextView status)
     {
-        status.Visibility = ViewStates.Visible;
         status.Text = "отпущено раньше времени — питание не менялось, удерживайте кнопку до конца заливки";
         Plain(status, ThemeColors.Muted);
     }
@@ -169,7 +174,6 @@ public static class WriteFeedback
     /// законом заметности неудачи.</summary>
     public static void Show(TextView status, WriteOutcome outcome)
     {
-        status.Visibility = ViewStates.Visible;
         switch (outcome)
         {
             case WriteOutcome.Accepted:
@@ -236,7 +240,6 @@ public static class WriteFeedback
     /// такая строка живёт дольше: отказ важнее и его могли не застать. Но и она уходит.</param>
     public static void ShowSummary(TextView status, string text, bool allAccepted, bool anyRejected)
     {
-        status.Visibility = ViewStates.Visible;
         status.Text = text;
         if (allAccepted)
         {
