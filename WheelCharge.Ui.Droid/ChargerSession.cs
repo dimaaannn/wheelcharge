@@ -266,7 +266,30 @@ public sealed class ChargerSession : IChargerDevice, IDisposable
     public Task<HwscConfig> ReadConfigAsync(CancellationToken ct) => Device.ReadConfigAsync(ct);
     public Task<HwscValues> ReadValuesAsync(CancellationToken ct) => Device.ReadValuesAsync(ct);
     public Task<WriteResult> SetOutputAsync(bool on, CancellationToken ct) => Device.SetOutputAsync(on, ct);
-    public Task<WriteResult> SetVoltageAsync(float volts, CancellationToken ct) => Device.SetVoltageAsync(volts, ct);
+    /// <summary>
+    /// Запись напряжения — <b>единственная дверь</b>, и она сама следит за питанием: меняем
+    /// напряжение — выход сперва обесточивается (решение владельца 14.08.2026). Правило стоит
+    /// здесь, а не в экранах: их уже трое, и четвёртый заведут не спросив.
+    /// <para>
+    /// Не удалось обесточить — напряжение <b>не пишется вовсе</b>, и наружу уходит именно этот
+    /// отказ: тихо записать под нагрузкой хуже, чем не записать.
+    /// </para>
+    /// <para>
+    /// Питание обратно не включается никогда, даже если его выключили мы: включение — осознанное
+    /// действие человека у прибора.
+    /// </para>
+    /// </summary>
+    public async Task<WriteResult> SetVoltageAsync(float volts, CancellationToken ct)
+    {
+        float? setpoint = LastConfig is { } config ? ConfigValue.TryRead(ConfigFields.OutputVoltage, config) : null;
+        if (PowerSafety.MustPowerOffBeforeVoltage(volts, setpoint, LastValues?.OutputOn))
+        {
+            var off = await Device.SetOutputAsync(false, ct);
+            if (!off.Acked) return off;
+        }
+
+        return await Device.SetVoltageAsync(volts, ct);
+    }
     public Task<WriteResult> SetCurrentAsync(float amps, CancellationToken ct) => Device.SetCurrentAsync(amps, ct);
     public Task<WriteResult> SetShutdownCurrentAsync(float amps, CancellationToken ct) => Device.SetShutdownCurrentAsync(amps, ct);
     public Task<WriteResult> SetAutoStopAsync(bool enabled, CancellationToken ct) => Device.SetAutoStopAsync(enabled, ct);

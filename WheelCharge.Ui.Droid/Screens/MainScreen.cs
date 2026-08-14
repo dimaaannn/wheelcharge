@@ -203,9 +203,9 @@ public sealed class MainScreen
     {
         var live = fresh ? ThemeColors.Live(_activity) : ThemeColors.Stale(_activity);
 
-        _voltagePairText.Text = FormatPair(values?.OutputVoltage, config, ConfigFields.OutputVoltage);
+        _voltagePairText.Text = FormatPair(values?.OutputVoltage, config, ConfigFields.OutputVoltage, "V");
         _voltagePairText.SetTextColor(live);
-        _currentPairText.Text = FormatPair(values?.OutputCurrent, config, ConfigFields.OutputCurrent);
+        _currentPairText.Text = FormatPair(values?.OutputCurrent, config, ConfigFields.OutputCurrent, "A");
         _currentPairText.SetTextColor(live);
 
         if (values is null)
@@ -248,11 +248,14 @@ public sealed class MainScreen
         _chargeBarTrack.RequestLayout();
     }
 
-    private static string FormatPair(float? measured, HwscConfig? config, ConfigField field)
+    /// <summary>Пара «сейчас / задано» с единицей у самих чисел (владелец 14.08.2026):
+    /// «77.90/100.80V». Единица стоит там, где глаз читает число, а не строкой ниже — подпись под
+    /// парой осталась объяснять только, что за числа стоят рядом.</summary>
+    private static string FormatPair(float? measured, HwscConfig? config, ConfigField field, string unit)
     {
         string measuredText = measured is { } m ? m.ToString("0.00", CultureInfo.InvariantCulture) : "—";
         string setpointText = ConfigValue.TryRead(field, config) is { } s ? s.ToString("0.00", CultureInfo.InvariantCulture) : "—";
-        return $"{measuredText} / {setpointText}";
+        return $"{measuredText}/{setpointText}{unit}";
     }
 
     private void RenderGraph(HwscConfig? config)
@@ -381,7 +384,10 @@ public sealed class MainScreen
         bool writeCurrent = MathF.Abs(current - currentWas) > unchanged;
         if (!writeVoltage && !writeCurrent) return;   // нечего писать — и говорить не о чем
 
-        WriteFeedback.ShowPending(_writeStatus, "уставки: запись…");
+        bool willCutPower = writeVoltage && PowerSafety.MustPowerOffBeforeVoltage(
+            voltage, voltageWas, _session.LastValues?.OutputOn);
+
+        WriteFeedback.ShowPending(_writeStatus, willCutPower ? "уставки: запись, питание гаснет…" : "уставки: запись…");
 
         var results = new List<(string Name, WriteOutcome Outcome)>();
         if (writeVoltage)
@@ -397,7 +403,7 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizeSetpoints(results);
         bool allOk = results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        WriteFeedback.ShowSummary(_writeStatus, text, allOk);
+        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk);
     }
 
     // ------------------------------------------------------------- быстрые наборы (TZ §8)
@@ -510,24 +516,14 @@ public sealed class MainScreen
     {
         if (!_session.IsConnected) return; // кнопка и так недоступна при обрыве — подстраховка на гонку
 
-        // ⚠ Питание отключается ПЕРЕД записью уставок, и это условие, а не удобство (владелец
-        // 14.08.2026): менять напряжение под нагрузкой — значит менять его на подключённом
-        // аккумуляторе. Не удалось отключить — набор не применяется вовсе: полприменения хуже,
-        // чем ничего, потому что человек считает набор применённым.
-        //
-        // Обратно питание включает человек сам. Приложение его не возвращает даже когда оно было
-        // включено до применения: включение — осознанное действие у прибора, а не побочный
-        // эффект нажатия ярлыка.
-        WriteFeedback.ShowPending(_writeStatus, "отключение питания…");
-        var powerOff = await WriteFeedback.ExecuteAsync(ct => _session.SetOutputAsync(false, ct), CancellationToken.None, WriteTimeout);
-        if (powerOff != WriteOutcome.Accepted)
-        {
-            WriteFeedback.ShowSummary(_writeStatus,
-                $"набор «{preset.Name}» не применён: питание не отключилось", allAccepted: false);
-            return;
-        }
+        // Питание гасить самим не нужно: этим занимается сама запись напряжения
+        // (ChargerSession.SetVoltageAsync) — правило живёт там, чтобы его нельзя было обойти ни
+        // отсюда, ни с любого другого экрана. Здесь остаётся сказать человеку, что случится:
+        // ток пишется на ходу, а смена напряжения обесточит прибор.
+        bool willCutPower = preset.Voltage is { } wanted && PowerSafety.MustPowerOffBeforeVoltage(
+            wanted, ConfigValue.TryRead(ConfigFields.OutputVoltage, _session.LastConfig), _session.LastValues?.OutputOn);
 
-        WriteFeedback.ShowPending(_writeStatus, "применение набора…");
+        WriteFeedback.ShowPending(_writeStatus, willCutPower ? "применение набора, питание гаснет…" : "применение набора…");
 
         var results = new List<(string Name, WriteOutcome Outcome)>();
         foreach (var setpoint in preset.Setpoints)
@@ -550,10 +546,10 @@ public sealed class MainScreen
 
         string text = WriteFeedback.SummarizePreset(preset.Name, results);
         bool allOk = results.Count > 0 && results.TrueForAll(r => r.Outcome == WriteOutcome.Accepted);
-        // Про отключённое питание говорим всегда, даже когда всё прошло: человек ушёл от прибора
-        // с мыслью «набор применён», а прибор при этом обесточен — узнать об этом он должен
-        // здесь, а не по остывшему колесу.
-        WriteFeedback.ShowSummary(_writeStatus, text + " · питание отключено", allOk);
+        // Про обесточивание говорим тогда, когда оно случилось: человек ушёл от прибора с мыслью
+        // «набор применён», а прибор стоит выключенным — узнать об этом он должен здесь, а не по
+        // остывшему колесу. Сменили один ток — прибор работает, и пугать нечем.
+        WriteFeedback.ShowSummary(_writeStatus, willCutPower ? text + " · питание отключено" : text, allOk);
     }
 
     private void ShowPresetEditorDialog(Preset? existing)
@@ -836,17 +832,21 @@ public sealed class MainScreen
         _voltagePairText.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
         valuesRow.AddView(_voltagePairText);
         _currentPairText = ViewFactory.BigStat(_activity, "— / —");
+        // Ток — к правому краю, напряжение к левому (владелец 14.08.2026): пара чисел на каждой
+        // стороне читается как столбец, а не как одна длинная строка посередине.
+        _currentPairText.Gravity = GravityFlags.Right;
         _currentPairText.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
         valuesRow.AddView(_currentPairText);
         card.AddView(valuesRow);
 
         var captionsRow = ViewFactory.HorizontalLayout(_activity);
-        var voltageCaption = ViewFactory.Label(_activity, "В · сейчас / задано", 10.5f);
+        var voltageCaption = ViewFactory.Label(_activity, "измерено / уставка", 10.5f);
         voltageCaption.SetTextColor(ThemeColors.Muted(_activity));
         voltageCaption.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
         captionsRow.AddView(voltageCaption);
-        var currentCaption = ViewFactory.Label(_activity, "А · сейчас / задано", 10.5f);
+        var currentCaption = ViewFactory.Label(_activity, "измерено / уставка", 10.5f);
         currentCaption.SetTextColor(ThemeColors.Muted(_activity));
+        currentCaption.Gravity = GravityFlags.Right;
         currentCaption.LayoutParameters = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WrapContent, 1f);
         captionsRow.AddView(currentCaption);
         card.AddView(captionsRow);
