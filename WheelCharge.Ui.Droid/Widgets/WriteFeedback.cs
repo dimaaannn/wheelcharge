@@ -1,4 +1,4 @@
-using System.Globalization;
+﻿using System.Globalization;
 using Android.Content;
 using Android.Graphics;
 using Android.Text;
@@ -53,26 +53,29 @@ public static class WriteFeedback
     }
 
     /// <summary>
-    /// Сколько живёт плашка «мягкой» неудачи, прежде чем убраться сама (владелец 14.08.2026,
-    /// уточнено 14.08.2026): относится только к «не число» и «нет ответа» — они переходные, не
-    /// факт от прибора. <see cref="WriteOutcome.Rejected"/> — прибор явно отверг значение, и это
-    /// держится на экране до следующего действия: отвернулся на минуту — при возврате отказ всё
-    /// ещё виден, а не растворился без следа.
+    /// Сколько живут сообщения, прежде чем убраться самим. Владелец 14.08.2026: «надо убирать
+    /// сообщения, а не оставлять их висеть» — уходят <b>все</b>, разница только в сроке.
+    /// <para>
+    /// Отказу прибора времени больше: он редкий, важный, и человек мог отвернуться. Но и он
+    /// уходит — иначе строка доживает до конца зарядки и перестаёт означать «сейчас», а экран
+    /// остаётся про давнюю неудачу вместо прибора.
+    /// </para>
     /// </summary>
-    private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan SoftLifetime = TimeSpan.FromSeconds(8);
+    private static readonly TimeSpan FailureLifetime = TimeSpan.FromSeconds(20);
 
     /// <summary>
-    /// Прячет строку через <see cref="FailureLifetime"/>, если к тому времени в ней всё ещё тот
-    /// же текст. Сравнение с текстом — не прихоть: за эти секунды человек успевает нажать ещё
-    /// раз, и таймер старого отказа не должен гасить свежий ответ.
+    /// Прячет строку через заданный срок, если к тому времени в ней всё ещё тот же текст.
+    /// Сравнение с текстом — не прихоть: за эти секунды человек успевает нажать ещё раз, и таймер
+    /// старого сообщения не должен гасить свежий ответ.
     /// </summary>
-    private static void HideLater(TextView status)
+    private static void HideLater(TextView status, TimeSpan? after = null)
     {
         string shown = status.Text ?? "";
         status.PostDelayed(() =>
         {
             if ((status.Text ?? "") == shown) status.Visibility = ViewStates.Gone;
-        }, (long)FailureLifetime.TotalMilliseconds);
+        }, (long)(after ?? SoftLifetime).TotalMilliseconds);
     }
 
     /// <summary>«…: записываю…» — до ответа (TZ §6: «напряжение: записываю…» / «ток: записываю…»
@@ -132,12 +135,16 @@ public static class WriteFeedback
         switch (outcome)
         {
             case WriteOutcome.Accepted:
-                status.Text = turnOn ? "питание включено" : "питание выключено";
-                Plain(status, ThemeColors.Good);
+                // Об удавшемся переключении не говорим ни слова (владелец 14.08.2026): состояние
+                // и так написано в карточке «ПИТАНИЕ» крупно, и на самой кнопке — «Отключить
+                // питание» значит, что оно включено. Третья надпись о том же отъедала строку у
+                // экрана, где место дорого. Отказы остаются: о них не догадаешься по виду.
+                status.Visibility = ViewStates.Gone;
                 break;
             case WriteOutcome.Rejected:
                 status.Text = "прибор отверг команду питания";
                 Emphasize(status);
+                HideLater(status, FailureLifetime);
                 break;
             case WriteOutcome.NoResponse:
                 status.Text = "нет ответа от прибора";
@@ -226,8 +233,7 @@ public static class WriteFeedback
     /// <summary>Стилизация готовой сводной строки — тот же закон заметности: «применено» тихим
     /// цветом, всё прочее — жирным на цветном фоне.</summary>
     /// <param name="anyRejected">Хотя бы одна уставка отвергнута прибором явно (не «нет ответа») —
-    /// тогда плашка держится до следующего действия, а не убирается сама (владелец 14.08.2026):
-    /// отказ — факт от прибора, «нет ответа» — переходная беда.</param>
+    /// такая строка живёт дольше: отказ важнее и его могли не застать. Но и она уходит.</param>
     public static void ShowSummary(TextView status, string text, bool allAccepted, bool anyRejected)
     {
         status.Visibility = ViewStates.Visible;
@@ -235,11 +241,12 @@ public static class WriteFeedback
         if (allAccepted)
         {
             Plain(status, ThemeColors.Good);
+            HideLater(status);
             return;
         }
 
         Emphasize(status);
-        if (!anyRejected) HideLater(status);   // только «мягкая» неудача убирается сама
+        HideLater(status, anyRejected ? FailureLifetime : SoftLifetime);
     }
 
     /// <summary>
